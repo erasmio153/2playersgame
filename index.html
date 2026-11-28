@@ -52,6 +52,11 @@ button.sm{padding:4px 10px;font-size:13px}
 .q.rmv{opacity:.25}
 .log{max-height:170px;overflow:auto;font-size:14px;margin-top:12px}
 .modes button{flex:1}
+.rpsb{font-size:38px;padding:14px 6px}
+.mg{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;max-width:480px;margin:0 auto}
+.mc{aspect-ratio:1;display:flex;align-items:center;justify-content:center;border-radius:6px;background:var(--ac);cursor:pointer;font-size:clamp(14px,4.4vw,28px);user-select:none}
+.mc.up{background:var(--bg);border:1px solid var(--bd);cursor:default}
+.mc.me{outline:2px solid var(--ok);outline-offset:-2px}.mc.th{outline:2px solid var(--bad);outline-offset:-2px}
 </style>
 </head>
 <body>
@@ -105,11 +110,11 @@ async function init(){
 }
 function lobby(err){
   unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];code=null;room=null;players=[];moves=[];
-  if(mvUnsub){try{mvUnsub()}catch(e){}mvUnsub=null}mvRound=undefined;bot=null;if(realDb){if(db&&db.hook)db.hook=null;db=realDb}
+  if(mvUnsub){try{mvUnsub()}catch(e){}mvUnsub=null}mvRound=undefined;bot=null;scoredLocal=-1;revealed=false;if(realDb){if(db&&db.hook)db.hook=null;db=realDb}
   $('#app').innerHTML=`<h1>İki Kişilik Oyunlar</h1>
   <label>Adın<input id="nm" maxlength="16" value="${esc(me.name)}" placeholder="Takma ad"></label>
   <div class="card"><b>Oda kur</b>
-    <select id="game"><option value="bs">Amiral Battı</option><option value="num">4 Haneli Sayı Bulmaca</option><option value="chess">Satranç</option></select>
+    <select id="game"><option value="bs">Amiral Battı</option><option value="num">4 Haneli Sayı Bulmaca</option><option value="chess">Satranç</option><option value="rps">Taş Kağıt Makas</option><option value="mem">Eşleştirme</option><option value="who">Ben Kimim</option></select>
     <div class="row2"><button class="p" id="mk">Oda oluştur</button><button id="bt">Bota karşı 🤖</button></div></div>
   <div class="card"><b>Odaya gir</b>
     <input id="cd" maxlength="5" placeholder="Oda kodu" style="text-transform:uppercase">
@@ -124,7 +129,7 @@ async function create(){
   try{
     for(let t=0;t<6;t++){
       const c=Array.from({length:5},()=>A[Math.floor(Math.random()*A.length)]).join('');
-      if(!(await db.doc('rooms/'+c).get()).exists){await db.doc('rooms/'+c).set({game,host:me.id,created:Date.now(),round:0});return enter(c)}
+      if(!(await db.doc('rooms/'+c).get()).exists){await db.doc('rooms/'+c).set({game,host:me.id,created:Date.now(),round:0,seed:Math.floor(Math.random()*2147483647),score:{},draws:0});return enter(c)}
     }
   }catch(e){setErr('Oda kurulamadı. Yazma iznin olduğundan emin ol (Contributor/Editor).')}
 }
@@ -147,10 +152,10 @@ async function enter(c){
   }catch(e){setErr('Odaya girilemedi (yazma izni gerekli).');return}
   code=c;
   try{const v=ls.get(`bs_${c}_${me.id}`);ships=v?JSON.parse(v):Array(6).fill(null)}catch(e){ships=Array(6).fill(null)}
-  secret=ls.get(`num_${c}_${me.id}`);gval='';
+  secret=ls.get(`num_${c}_${me.id}`);gval='';wsec=ls.get(`who_${c}_${me.id}`)||'';wval='';
   unsubs=[
-    db.doc('rooms/'+c).onSnapshot(s=>{room=s.exists?s.data():null;if(room)syncRound();render()}),
-    db.collection(`rooms/${c}/players`).onSnapshot(s=>{players=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.t-b.t);checkRematch();render()}),
+    db.doc('rooms/'+c).onSnapshot(s=>{room=s.exists?s.data():null;if(room){syncRound();autoReady()}render()}),
+    db.collection(`rooms/${c}/players`).onSnapshot(s=>{players=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.t-b.t);checkRematch();autoReady();render()}),
     
   ];
   render();
@@ -224,13 +229,33 @@ function botTick(){
   if(!bot.fleet&&!bot.secret){if(rm.game==='bs')bot.fleet=genFleet();else bot.secret=String(1000+Math.floor(Math.random()*9000))}
   if(!bp.ready)db.doc(`rooms/${code}/players/bot`).update({ready:true});
   const mv=botMoves(rd),pl=[{id:me.id},{id:'bot'}];
+  if(rm.game==='rps'){
+    const st=rpsState(mv,[me.id,'bot']);
+    if(st.over){if(!bp.rm)db.doc(`rooms/${code}/players/bot`).update({rm:true});return}
+    if(!(mp.ready&&bp.ready)||st.picks.bot||bot.pending)return;
+    bot.pending=true;
+    setTimeout(()=>{
+      if(!bot||!db.S)return;
+      bot.pending=false;
+      const r2=db.S.get('rooms/'+code);if(!r2||(r2.round||0)!==rd)return;
+      const s2=rpsState(botMoves(rd),[me.id,'bot']);
+      if(s2.over||s2.picks.bot)return;
+      db.doc(`rooms/${code}/m${rd}/${String(s2.rn).padStart(2,'0')}_bot`).set({n:s2.rn,by:'bot',k:'RPS'[Math.floor(Math.random()*3)]});
+    },700);
+    return;
+  }
   const pend=mv.find(m=>m.by!=='bot'&&!m.res);
   if(pend){
     const res=rm.game==='bs'?bsCalc(bot.fleet,mv,pend,'bot'):numCalc(bot.secret,pend);
     db.doc(`rooms/${code}/m${rd}/${pend.id}`).update({res});
     return;
   }
-  if(mv.some(m=>m.res&&(m.res.won||m.res.win))){if(!bp.rm)db.doc(`rooms/${code}/players/bot`).update({rm:true});return}
+  const first=rd%2===0?rm.host:'bot';
+  const ov=rm.game==='num'?numOverP(mv,first):(mv.some(m=>m.res&&m.res.won)?1:null);
+  if(ov){
+    if(!bp.rm||!bp.rv){const u={};if(!bp.rm)u.rm=true;if(!bp.rv)u.rv=rm.game==='bs'?[].concat(...bot.fleet):bot.secret;db.doc(`rooms/${code}/players/bot`).update(u)}
+    return;
+  }
   if(!(mp.ready&&bp.ready)||bot.pending||turnFor(rm,mv,pl)!=='bot')return;
   bot.pending=true;
   setTimeout(()=>{
@@ -238,16 +263,17 @@ function botTick(){
     bot.pending=false;
     const r2=db.S.get('rooms/'+code);if(!r2||(r2.round||0)!==rd)return;
     const cur=botMoves(rd);
-    if(cur.some(m=>m.res&&(m.res.won||m.res.win))||turnFor(r2,cur,pl)!=='bot')return;
+    const f2=rd%2===0?r2.host:'bot';
+    if((r2.game==='num'?numOverP(cur,f2):cur.some(m=>m.res&&m.res.won))||turnFor(r2,cur,pl)!=='bot')return;
     const d=r2.game==='bs'?{i:botShot(cur)}:{g:botGuess(cur)};
     db.doc(`rooms/${code}/m${rd}/${String(cur.length).padStart(3,'0')}`).set({n:cur.length,by:'bot',...d});
   },900);
 }
 async function playBot(){
   if(!nameOk())return;
-  const game=$('#game').value;if(game==='chess')return;const c='BOT'+(10+Math.floor(Math.random()*90));
+  const game=$('#game').value;if(['chess','mem','who'].includes(game))return;const c='BOT'+(10+Math.floor(Math.random()*90));
   db=memDB();bot={round:-1,fleet:null,secret:null,pending:false};
-  await db.doc('rooms/'+c).set({game,host:me.id,created:Date.now(),round:0});
+  await db.doc('rooms/'+c).set({game,host:me.id,created:Date.now(),round:0,score:{},draws:0});
   await db.doc(`rooms/${c}/players/bot`).set({name:'Bot 🤖',ready:false,t:Date.now()+1});
   db.hook=botTick;
   await enter(c);
@@ -259,6 +285,9 @@ const other=id=>(players.find(p=>p.id!==id)||{}).id;
 const bothReady=()=>players.length===2&&players.every(p=>p.ready);
 function turn(){
   if(room.game==='chess'){const C=chessState();return C.over?null:(C.s.t==='w'?C.wId:other(C.wId))}
+  if(room.game==='mem'){const S=memState();return S.over?null:S.cur}
+  if(room.game==='who'){const W=whoState();return W.over?null:W.cur}
+  if(room.game==='rps')return null;
   return turnFor(room,moves,players);
 }
 function turnFor(r,mv,pl){
@@ -273,7 +302,7 @@ function turnFor(r,mv,pl){
 function syncRound(){
   const r=room.round||0;
   if(r===mvRound)return;
-  if(mvRound!==undefined){ships=Array(6).fill(null);saveShips();secret=null;ls.set(`num_${code}_${me.id}`,'');gval='';cm='full';crem=[];csel=null;bval=''}
+  if(mvRound!==undefined){ships=Array(6).fill(null);saveShips();secret=null;ls.set(`num_${code}_${me.id}`,'');gval='';cm='full';crem=[];csel=null;bval='';wsec='';wval='';ls.set(`who_${code}_${me.id}`,'');revealed=false}
   mvRound=r;moves=[];
   if(mvUnsub)mvUnsub();
   mvUnsub=db.collection(`rooms/${code}/m${r}`).onSnapshot(s=>{moves=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.n-b.n);resolve();render()});
@@ -283,16 +312,22 @@ async function checkRematch(){
   rematching=true;
   try{
     await db.doc('rooms/'+code).update({round:(room.round||0)+1});
-    for(const p of players)await db.doc(`rooms/${code}/players/${p.id}`).update({ready:false,rm:false});
+    for(const p of players)await db.doc(`rooms/${code}/players/${p.id}`).update({ready:false,rm:false,rv:null});
   }catch(e){}
   rematching=false;
 }
 function winner(){
   if(room&&room.game==='chess'){const o=chessState().over;return o?(o.w||'draw'):null}
-  const m=moves.find(m=>m.res&&(m.res.won||m.res.win));return m?m.by:null;
+  if(room&&room.game==='rps')return rpsState(moves,players.map(p=>p.id)).over||null;
+  if(room&&room.game==='mem'){const S=memState();if(!S.over)return null;const a=S.sc[me.id],b=S.sc[other(me.id)];return a>b?me.id:a<b?other(me.id):'draw'}
+  if(room&&room.game==='who'){const W=whoState();return W.over?W.over.w:null}
+  if(room&&room.game==='num')return numOverP(moves,firstId());
+  const m=moves.find(m=>m.res&&m.res.won);return m?m.by:null;
 }
 function banner(opp){
   const w=winner();
+  if(w==='draw')return['','Berabere.'];
+  if(!w&&room.game==='num'){const f=moves.find(m=>m.res&&m.res.win);if(f)return f.by===me.id?['','Sen buldun! Rakibin son hakkı bekleniyor…']:['me','Rakip buldu! Beraberlik için son hakkın.']}
   if(w)return w===me.id?['win','Kazandın! 🎉']:['lose','Rakip kazandı.'];
   const t=turn();
   if(t===null)return['','Sonuç bekleniyor…'];
@@ -301,7 +336,7 @@ function banner(opp){
 
 /* defender resolves incoming moves locally; secrets never touch the database */
 async function resolve(){
-  if(!room||resolving||room.game==='chess')return;
+  if(!room||resolving||!['bs','num'].includes(room.game))return;
   resolving=true;
   try{
     for(const m of moves){
@@ -340,17 +375,23 @@ function render(){
   if(!code)return;
   const a=$('#app');
   if(!room){a.innerHTML='<p class="mut">Oda yükleniyor…</p>';return}
-  const fo=document.activeElement&&document.activeElement.id==='gi';
+  const fid=document.activeElement&&['gi','wi'].includes(document.activeElement.id)?document.activeElement.id:null;
   const opp=players.find(p=>p.id!==me.id),mine=players.find(p=>p.id===me.id);
-  let h=`<div class="top"><div><b>${{bs:'Amiral Battı',num:'4 Haneli Sayı',chess:'Satranç'}[room.game]}</b><div class="mut">Oda kodu: <span class="code">${esc(code)}</span> <button class="sm" id="cp">Kopyala</button></div></div><button class="sm" id="lv">Çık</button></div>`;
+  let h=`<div class="top"><div><b>${{bs:'Amiral Battı',num:'4 Haneli Sayı',chess:'Satranç',rps:'Taş Kağıt Makas',mem:'Eşleştirme',who:'Ben Kimim'}[room.game]}</b><div class="mut">Oda kodu: <span class="code">${esc(code)}</span> <button class="sm" id="cp">Kopyala</button></div></div><button class="sm" id="lv">Çık</button></div>`;
+  h+=scoreHTML();
   if(!opp)h+='<div class="ban">Rakip bekleniyor… Oda kodunu arkadaşına gönder.</div>';
   const play=bothReady();
+  if(play)checkScore();
   if(room.game==='bs')h+=play?playBS(opp):setupBS(mine,opp);
   else if(room.game==='chess')h+=play?playChess(opp):setupChess(mine,opp);
+  else if(room.game==='rps')h+=play?playRps(opp):setupAuto();
+  else if(room.game==='mem')h+=play?playMem(opp):setupAuto();
+  else if(room.game==='who')h+=play?playWho(opp):setupWho(mine,opp);
   else h+=play?playNum(opp):setupNum(mine,opp);
   if(play&&winner())h+=mine&&mine.rm?'<p class="mut" style="text-align:center">Rövanş istendi, rakip bekleniyor…</p>':'<button class="p" id="rm" style="width:100%;margin-top:12px">Rövanş 🔁</button>';
+  if(play&&winner())checkReveal(mine);
   a.innerHTML=h;
-  if(fo){const g=$('#gi');if(g){g.focus();g.setSelectionRange(g.value.length,g.value.length)}}
+  if(fid){const g=$('#'+fid);if(g){g.focus();g.setSelectionRange(g.value.length,g.value.length)}}
 }
 
 /* ---------- Amiral Battı ---------- */
@@ -401,11 +442,12 @@ function tracker(label,sunk){
 function playBS(opp){
   const [cls,txt]=banner(opp),myTurn=!winner()&&turn()===me.id;
   const shots=new Map(),sunk=new Set();
+  const wv=winner(),rv=(wv&&wv!==me.id&&opp&&opp.rv)?new Set(opp.rv):null;
   moves.filter(m=>m.by===me.id&&m.res).forEach(m=>{shots.set(m.i,m.res.r);if(m.res.cells)m.res.cells.forEach(c=>sunk.add(c))});
-  const enemy=i=>{const r=shots.get(i);if(!r)return[myTurn?'x':'',''];
+  const enemy=i=>{const r=shots.get(i);if(!r)return[rv&&rv.has(i)?'s':(myTurn?'x':''),''];
     if(sunk.has(i))return['k','✕'];return r==='miss'?['m','•']:['h','✕']};
   return`<div class="ban ${cls}">${txt}</div><div class="boards">
-  <div><p class="lbl">Rakibin denizi</p>${boardHTML(enemy,myTurn)}${tracker('Rakibin gemileri',moves.filter(m=>m.by===me.id&&m.res&&m.res.cells).map(m=>m.res.cells.length))}</div>
+  <div><p class="lbl">Rakibin denizi</p>${boardHTML(enemy,myTurn)}${rv?'<p class="mut" style="text-align:center;margin:6px 0 0">Bulamadığın gemiler gri gösteriliyor.</p>':''}${tracker('Rakibin gemileri',moves.filter(m=>m.by===me.id&&m.res&&m.res.cells).map(m=>m.res.cells.length))}</div>
   <div><p class="lbl">Senin filon</p>${boardHTML(ownCell(incoming()))}${tracker('Senin gemilerin',moves.filter(m=>m.by!==me.id&&m.res&&m.res.cells).map(m=>m.res.cells.length))}</div></div>`;
 }
 
@@ -427,7 +469,7 @@ function playNum(opp){
   <div class="err" id="er"></div>
   <div class="boards"><div><p class="lbl">Senin tahminlerin</p><div class="hist">${rows(my)}</div></div>
   <div><p class="lbl">Rakibin tahminleri (sayın: ${esc(secret||'?')})</p><div class="hist">${rows(th)}</div></div></div>
-  <p class="mut">Yeşil: doğru rakam doğru basamakta. Diğerlerine ipucu verilmez.</p>`;
+  ${(winner()&&winner()!=='draw'&&winner()!==me.id&&opp&&opp.rv)?`<div class="ban">Bulamadığın sayı: <b>${esc(opp.rv)}</b></div>`:''}<p class="mut">Yeşil: doğru rakam doğru basamakta. Diğerlerine ipucu verilmez.</p>`;
 }
 
 /* ---------- events ---------- */
@@ -438,6 +480,9 @@ document.addEventListener('click',async e=>{
   if(id==='cr'){try{await db.doc(`rooms/${code}/players/${me.id}`).update({ready:true,mode:cm,rem:cm==='odds'?crem:[]})}catch(x){}return}
   if(id==='rs'){if(!rsArm){rsArm=true;render();setTimeout(()=>{rsArm=false;render()},4000);return}rsArm=false;return sendMove({rs:1})}
   if(t.dataset&&t.dataset.cm){cm=t.dataset.cm;if(cm!=='odds')crem=[];return render()}
+  const mc=t.closest&&t.closest('[data-mc]');if(mc)return memClick(+mc.dataset.mc);
+  const wb=t.closest&&t.closest('[data-w]');if(wb)return whoAct(wb.dataset.w);
+  const kb=t.closest&&t.closest('[data-k]');if(kb)return rpsPick(kb.dataset.k);
   const qq=t.closest&&t.closest('[data-q]');if(qq)return chessClick(+qq.dataset.q);
   if(id==='rm'){try{await db.doc(`rooms/${code}/players/${me.id}`).update({rm:true})}catch(x){}return}
   if(id==='jn')return join();
@@ -613,7 +658,196 @@ function chessClick(q){
   csel=bl?q:((p&&p[0]===myColor())?q:null);
   render();
 }
-document.addEventListener('change',e=>{if(e.target.id==='game'){const b=$('#bt');if(b)b.style.display=e.target.value==='chess'?'none':''}});
+/* ---------- toplam skor, sayı oyunu bitişi, bulunamayanları gösterme ---------- */
+let revealed=false,scoredLocal=-1;
+const firstId=()=>(room.round||0)%2===0?room.host:other(room.host);
+function scoreHTML(){
+  if(players.length<2)return'';
+  const sc=room.score||{},[a,b]=players,nm=p=>esc(p.name)+(p.id===me.id?' (sen)':'');
+  return`<div class="ban" style="text-align:center;background:var(--card);border:1px solid var(--bd)">Skor · ${nm(a)} <b>${sc[a.id]||0}</b> – <b>${sc[b.id]||0}</b> ${nm(b)}${room.draws?` · Berabere: ${room.draws}`:''}</div>`;
+}
+async function checkScore(){
+  const r=room.round||0;
+  if(room.host!==me.id||room.scored===r||scoredLocal===r)return;
+  const w=winner();if(w===null)return;
+  scoredLocal=r;
+  const sc={...(room.score||{})};let d=room.draws||0;
+  if(w==='draw')d++;else sc[w]=(sc[w]||0)+1;
+  try{await db.doc('rooms/'+code).update({score:sc,draws:d,scored:r})}catch(e){scoredLocal=-1}
+}
+async function checkReveal(mine){
+  if(revealed||!mine||mine.rv)return;
+  let rv=null;
+  if(room.game==='bs'&&ships.every(Boolean))rv=[].concat(...ships);
+  else if(room.game==='num'&&secret)rv=secret;
+  if(rv===null)return;
+  revealed=true;
+  try{await db.doc(`rooms/${code}/players/${me.id}`).update({rv})}catch(e){revealed=false}
+}
+function numOverP(mv,first){
+  for(let i=0;i<mv.length;i++){
+    const m=mv[i];
+    if(!m.res)return null;
+    if(m.res.win){
+      if(m.by!==first)return m.by;
+      const nx=mv[i+1];
+      if(!nx||!nx.res)return null;
+      return nx.res.win?'draw':first;
+    }
+  }
+  return null;
+}
+document.addEventListener('change',e=>{if(e.target.id==='game'){const b=$('#bt');if(b)b.style.display=['chess','mem','who'].includes(e.target.value)?'none':''}});
+/* ---------- Taş Kağıt Makas / Eşleştirme / Ben Kimim ---------- */
+const EMO=['🍎','🍌','🍇','🍉','🍓','🍒','🍑','🍍','🥝','🍋','🥥','🥑','🍔','🍕','🌭','🍟','🍩','🍪','🎂','🍫','🚗','🚀','🚲','⚽','🏀','🎸','🎲','🎯','🐶','🐱','🐼','🦊'];
+const RPSE={R:'🪨',P:'📄',S:'✂️'};
+let wsec='',wval='',readying=false;
+
+async function autoReady(){
+  if(!room||!['rps','mem'].includes(room.game)||readying)return;
+  const m=players.find(p=>p.id===me.id);if(!m||m.ready)return;
+  readying=true;
+  try{await db.doc(`rooms/${code}/players/${me.id}`).update({ready:true})}catch(e){}
+  readying=false;
+}
+const setupAuto=()=>'<div class="ban">Oyun hazırlanıyor…</div>';
+
+/* Taş Kağıt Makas */
+function rpsState(mv,ids){
+  const by={};mv.forEach(m=>{(by[m.n]=by[m.n]||{})[m.by]=m.k});
+  const sc={[ids[0]]:0,[ids[1]]:0},hist=[],beat={R:'S',S:'P',P:'R'};let rn=0;
+  while(by[rn]&&by[rn][ids[0]]&&by[rn][ids[1]]){
+    const a=by[rn][ids[0]],b=by[rn][ids[1]];
+    const win=a===b?null:(beat[a]===b?ids[0]:ids[1]);
+    if(win)sc[win]++;
+    hist.push({p:{...by[rn]},win});rn++;
+    if(sc[ids[0]]>=3||sc[ids[1]]>=3)break;
+  }
+  const over=sc[ids[0]]>=3?ids[0]:sc[ids[1]]>=3?ids[1]:null;
+  return{sc,hist,rn,over,picks:by[rn]||{}};
+}
+async function rpsPick(k){
+  if(!room||room.game!=='rps'||!'RPS'.includes(k))return;
+  const R=rpsState(moves,players.map(p=>p.id));
+  if(R.over||R.picks[me.id])return;
+  try{await db.doc(`rooms/${code}/m${mvRound}/${String(R.rn).padStart(2,'0')}_${me.id}`).set({n:R.rn,by:me.id,k})}catch(e){}
+}
+function playRps(opp){
+  const R=rpsState(moves,players.map(p=>p.id)),my=R.picks[me.id],oid=opp.id;
+  let cls='',ban;
+  if(R.over){if(R.over===me.id){cls='win';ban='Kazandın! 🎉'}else{cls='lose';ban='Rakip kazandı.'}}
+  else if(my)ban=`${RPSE[my]} seçtin. ${esc(opp.name)} bekleniyor…`;
+  else{cls='me';ban='Seçimini yap'}
+  const btn=!R.over&&!my?`<div class="row2">${['R','P','S'].map(k=>`<button class="rpsb" data-k="${k}">${RPSE[k]}</button>`).join('')}</div>`:'';
+  const hist=R.hist.map((h,i)=>`<div>${i+1}. ${RPSE[h.p[me.id]]} – ${RPSE[h.p[oid]]} ${h.win===null?'Berabere':h.win===me.id?'Sen aldın':'Rakip aldı'}</div>`).reverse().join('');
+  return`<div class="ban ${cls}">${ban}</div><p class="big" style="letter-spacing:4px">${R.sc[me.id]} – ${R.sc[oid]}</p><p class="mut" style="text-align:center">Sen – ${esc(opp.name)} · ilk 3 puanı alan kazanır</p>${btn}<div class="log">${hist||'<span class="mut">Henüz tur oynanmadı.</span>'}</div>`;
+}
+
+/* Eşleştirme (8x8, 32 çift) */
+function memDeck(){
+  let a=((room.seed||1)+(room.round||0)*7919)>>>0;
+  const rnd=()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+  const d=EMO.concat(EMO);
+  for(let i=63;i>0;i--){const j=Math.floor(rnd()*(i+1));[d[i],d[j]]=[d[j],d[i]]}
+  return d;
+}
+function memState(){
+  const deck=memDeck(),mt=Array(64).fill(null),sc={};
+  players.forEach(p=>sc[p.id]=0);
+  let cur=(room.round||0)%2===0?room.host:other(room.host),open=[],peek=[],found=0;
+  for(const m of moves){
+    if(m.q===undefined)continue;
+    if(open.length===0)peek=[];
+    open.push(m.q);
+    if(open.length===2){
+      if(deck[open[0]]===deck[open[1]]){open.forEach(q=>mt[q]=m.by);sc[m.by]++;found++}
+      else{peek=open.slice();cur=other(m.by)}
+      open=[];
+    }
+  }
+  return{deck,mt,sc,cur,open,peek,found,over:found===32};
+}
+function memClick(q){
+  if(!room||room.game!=='mem'||!bothReady())return;
+  const S=memState();
+  if(S.over||S.cur!==me.id||S.mt[q]!==null||S.open.includes(q))return;
+  sendMove({q});
+}
+function playMem(opp){
+  const S=memState(),[cls,txt]=banner(opp);
+  let g='<div class="mg">';
+  for(let q=0;q<64;q++){
+    const up=S.mt[q]!==null||S.open.includes(q)||S.peek.includes(q);
+    const own=S.mt[q]===null?'':S.mt[q]===me.id?' me':' th';
+    g+=`<div class="mc${up?' up':''}${own}" data-mc="${q}">${up?S.deck[q]:''}</div>`;
+  }
+  g+='</div>';
+  return`<div class="ban ${cls}">${txt}</div><p class="mut" style="text-align:center">Sen: <b>${S.sc[me.id]}</b> · ${esc(opp.name)}: <b>${S.sc[opp.id]}</b> · Bulunan: ${S.found}/32<br>Yeşil çerçeve: senin çiftlerin, kırmızı: rakibin. Eşleşirsen tekrar açarsın.</p>${g}`;
+}
+
+/* Ben Kimim */
+function whoState(){
+  let cur=(room.round||0)%2===0?room.host:other(room.host),phase='ask',q='',g='',hist=[],over=null;
+  const wrong={};players.forEach(p=>wrong[p.id]=0);
+  for(const m of moves){
+    if(over)break;
+    const ans=other(cur);
+    if(phase==='ask'&&m.by===cur&&m.t==='q'){q=m.x;phase='ans'}
+    else if(phase==='ans'&&m.by===ans&&m.t==='a'){
+      hist.push({by:cur,x:q,r:m.v?'Evet':'Hayır'});
+      if(m.v)phase='dec';else{cur=ans;phase='ask'}
+    }
+    else if(phase==='dec'&&m.by===cur&&m.t==='p'){hist.push({by:cur,x:'(pas geçti)',r:''});cur=ans;phase='ask'}
+    else if(phase==='dec'&&m.by===cur&&m.t==='g'){g=m.x;phase='jud'}
+    else if(phase==='jud'&&m.by===ans&&m.t==='j'){
+      hist.push({by:cur,x:'Tahmin: '+g,r:m.v?'Doğru ✅':'Yanlış ❌'});
+      if(m.v)over={w:cur,why:'Doğru tahmin'};
+      else{wrong[cur]++;if(wrong[cur]>=3)over={w:ans,why:'3 yanlış tahmin'};else{cur=ans;phase='ask'}}
+    }
+  }
+  return{cur,phase,q,g,wrong,hist,over};
+}
+function whoAct(a){
+  if(!room||room.game!=='who')return;
+  if(a==='r'){const v=wval.trim();if(!v)return;wsec=v;ls.set(`who_${code}_${me.id}`,v);wval='';return setReady()}
+  if(!bothReady())return;
+  const W=whoState();if(W.over)return;
+  const myTurn=W.cur===me.id,v=wval.trim();
+  if(a==='q'&&myTurn&&W.phase==='ask'&&v){wval='';return sendMove({t:'q',x:v})}
+  if((a==='a1'||a==='a0')&&!myTurn&&W.phase==='ans')return sendMove({t:'a',v:a==='a1'});
+  if(a==='g'&&myTurn&&W.phase==='dec'&&v){wval='';return sendMove({t:'g',x:v})}
+  if(a==='p'&&myTurn&&W.phase==='dec')return sendMove({t:'p'});
+  if((a==='j1'||a==='j0')&&!myTurn&&W.phase==='jud')return sendMove({t:'j',v:a==='j1'});
+}
+function setupWho(mine,opp){
+  if(mine&&mine.ready)return`<div class="ban">Kaydedildi. ${opp&&!opp.ready?'Rakibin yazması bekleniyor…':''}</div><p class="mut">Rakibinin bulacağı: <b>${esc(wsec)}</b></p>`;
+  return`<p class="mut">Rakibinin bulması gereken kişiyi ya da şeyi yaz (ör. Atatürk, Messi, Pikachu). Rakip sana evet/hayır soruları soracak, cevapları sen vereceksin.</p>
+  <input id="wi" maxlength="80" autocomplete="off" placeholder="Kişi / karakter" value="${esc(wval)}">
+  <button class="p" id="wmain" data-w="r" style="width:100%">Kilitle</button>`;
+}
+function playWho(opp){
+  const W=whoState(),myTurn=W.cur===me.id,nm=esc(opp.name);
+  const inp=ph=>`<input id="wi" maxlength="80" autocomplete="off" placeholder="${ph}" value="${esc(wval)}">`;
+  let cls='',ban='',ctl='';
+  if(W.over){if(W.over.w===me.id){cls='win';ban=`Kazandın! 🎉 (${W.over.why})`}else{cls='lose';ban=`Rakip kazandı (${W.over.why})`}}
+  else if(W.phase==='ask'){
+    if(myTurn){cls='me';ban='Sıra sende: bir soru sor';ctl=inp('Ör. Kadın mıyım?')+'<button class="p" id="wmain" data-w="q" style="width:100%">Soruyu gönder</button>'}
+    else ban=`${nm} soru soruyor…`;
+  }else if(W.phase==='ans'){
+    if(myTurn)ban='Rakip cevaplıyor…';
+    else{cls='me';ban=`${nm} soruyor: “${esc(W.q)}”`;ctl='<div class="row2"><button class="p" data-w="a1">Evet</button><button data-w="a0">Hayır</button></div>'}
+  }else if(W.phase==='dec'){
+    if(myTurn){cls='me';ban='Cevap evet! Tahmin et ya da pas geç';ctl=inp('Tahminin')+'<div class="row2"><button class="p" id="wmain" data-w="g">Tahmin et</button><button data-w="p">Pas geç</button></div>'}
+    else ban=`${nm} tahmin edecek ya da pas geçecek…`;
+  }else{
+    if(!myTurn){cls='me';ban=`${nm} tahmin etti: “${esc(W.g)}”. Doğru mu?`;ctl='<div class="row2"><button class="p" data-w="j1">Doğru</button><button data-w="j0">Yanlış</button></div>'}
+    else ban='Tahminin kontrol ediliyor…';
+  }
+  const hist=W.hist.map(e=>`<div>${e.by===me.id?'Sen':nm}: ${esc(e.x)}${e.r?' → '+e.r:''}</div>`).reverse().join('')||'<span class="mut">Henüz soru yok.</span>';
+  return`<div class="ban ${cls}">${ban}</div>${ctl}<p class="mut">Yanlış tahmin: Sen ${W.wrong[me.id]}/3 · ${nm} ${W.wrong[opp.id]}/3<br>Rakibinin bulacağı: <b>${esc(wsec)}</b></p><div class="log">${hist}</div>`;
+}
+document.addEventListener('input',e=>{if(e.target.id==='wi')wval=e.target.value.slice(0,80)});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='wi'){const b=$('#wmain');if(b)b.click()}});
 init();
 </script>
 </body>

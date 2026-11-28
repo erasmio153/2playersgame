@@ -680,6 +680,7 @@ async function checkReveal(mine){
   let rv=null;
   if(room.game==='bs'&&ships.every(Boolean))rv=[].concat(...ships);
   else if(room.game==='num'&&secret)rv=secret;
+  else if(room.game==='who'&&wsec)rv=wsec;
   if(rv===null)return;
   revealed=true;
   try{await db.doc(`rooms/${code}/players/${me.id}`).update({rv})}catch(e){revealed=false}
@@ -844,7 +845,7 @@ function playWho(opp){
     else ban='Tahminin kontrol ediliyor…';
   }
   const hist=W.hist.map(e=>`<div>${e.by===me.id?'Sen':nm}: ${esc(e.x)}${e.r?' → '+e.r:''}</div>`).reverse().join('')||'<span class="mut">Henüz soru yok.</span>';
-  return`<div class="ban ${cls}">${ban}</div>${ctl}<p class="mut">Yanlış tahmin: Sen ${W.wrong[me.id]}/3 · ${nm} ${W.wrong[opp.id]}/3<br>Rakibinin bulacağı: <b>${esc(wsec)}</b></p><div class="log">${hist}</div>`;
+  return`<div class="ban ${cls}">${ban}</div>${ctl}${W.over&&W.over.w!==me.id&&opp.rv?`<div class="ban">Bulman gereken kişi: <b>${esc(opp.rv)}</b></div>`:''}<p class="mut">Yanlış tahmin: Sen ${W.wrong[me.id]}/3 · ${nm} ${W.wrong[opp.id]}/3<br>Rakibinin bulacağı: <b>${esc(wsec)}</b></p><div class="log">${hist}</div>`;
 }
 document.addEventListener('input',e=>{if(e.target.id==='wi')wval=e.target.value.slice(0,80)});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='wi'){const b=$('#wmain');if(b)b.click()}});

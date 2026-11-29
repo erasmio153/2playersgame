@@ -57,10 +57,74 @@ button.sm{padding:4px 10px;font-size:13px}
 .mc{aspect-ratio:1;display:flex;align-items:center;justify-content:center;border-radius:6px;background:var(--ac);cursor:pointer;font-size:clamp(14px,4.4vw,28px);user-select:none}
 .mc.up{background:var(--bg);border:1px solid var(--bd);cursor:default}
 .mc.me{outline:2px solid var(--ok);outline-offset:-2px}.mc.th{outline:2px solid var(--bad);outline-offset:-2px}
+/* ---- arayüz yenilemesi ---- */
+:root{--r:14px;--sh:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.07)}
+body{-webkit-font-smoothing:antialiased}
+main{max-width:720px;padding:14px 14px 40px}
+.card{border-radius:var(--r);box-shadow:var(--sh);padding:16px;margin-bottom:14px}
+.card .card{box-shadow:none;background:var(--bg)}
+h1{font-size:24px;letter-spacing:-.3px;margin:6px 0}
+h2{font-size:16px;margin:0 0 10px}
+input,select{border-radius:12px;padding:12px 14px;transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus,button:focus-visible{outline:none;border-color:var(--ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 25%,transparent)}
+button{border-radius:12px;padding:11px 14px;font-weight:600;transition:transform .08s,filter .15s}
+button:hover:not(:disabled){filter:brightness(1.07)}
+button:active:not(:disabled){transform:scale(.97)}
+button.p{box-shadow:0 2px 8px color-mix(in srgb,var(--ac) 35%,transparent)}
+button.sm{padding:6px 12px;font-size:13px;border-radius:10px}
+.ban{border-radius:12px;padding:12px 14px}
+.code{background:var(--bg);border:1px dashed var(--bd);border-radius:10px;padding:2px 10px;display:inline-block}
+.appbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:2px 0 14px}
+.brand{font-weight:800;font-size:18px}
+.nav{display:flex;gap:6px}
+.hello{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.av{width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:700;flex:0 0 auto}
+.av.lg{width:54px;height:54px;font-size:22px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px;border-radius:14px;background:var(--bg);border:2px solid var(--bd);font-weight:400}
+.tile b{font-weight:700}
+.tile.sel{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 10%,var(--bg))}
+.tile .ti{font-size:26px}
+.tile small{color:var(--mut);font-size:12px;line-height:1.3}
+.hero{text-align:center;margin-bottom:16px}
+.big-emoji{font-size:46px}
+.auth{max-width:420px;margin:24px auto}
+.fl{display:block;font-size:13px;color:var(--mut)}
+.fl input{color:var(--tx)}
+.sb{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--bg);border:1px solid var(--bd);margin-bottom:12px}
+.sbp{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+.sbp.r{justify-content:flex-end;text-align:right}
+.sbp .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:14px}
+.sbn{font:800 26px ui-monospace,monospace;white-space:nowrap}
+.st3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.st{border-radius:12px;padding:10px;text-align:center;background:var(--bg)}
+.st b{display:block;font-size:26px}
+.st.g b{color:var(--ok)}.st.l b{color:var(--bad)}.st.d b{color:var(--mut)}
+.st span{font-size:12px;color:var(--mut)}
+.grow,.frow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--bd)}
+.grow:last-child,.frow:last-child{border:0}
+.gi{font-size:22px;width:30px;text-align:center}
+.gm{flex:1;min-width:0}
+.gn{font-weight:600;font-size:14px}
+.bar{display:flex;height:6px;border-radius:4px;overflow:hidden;background:var(--bd);margin-top:4px}
+.bar i{display:block;height:100%}
+.gc{font:600 13px ui-monospace,monospace;white-space:nowrap}
+.gc .w{color:var(--ok)}.gc .l{color:var(--bad)}.gc .d{color:var(--mut)}
+.frow .n{flex:1;font-weight:600}
+.spin{width:28px;height:28px;border:3px solid var(--bd);border-top-color:var(--ac);border-radius:50%;animation:sp .8s linear infinite;margin:50px auto}
+@keyframes sp{to{transform:rotate(360deg)}}
+.wait{text-align:center}
+.rt{display:flex;align-items:center;gap:10px}
+.rt .ti{font-size:28px}
+.q.l{background:#ecd9b5}.q.d{background:#b58863}
+.bd{gap:3px}.c{border-radius:4px}
+.mc{border-radius:8px}
+.log{border-top:1px solid var(--bd);padding-top:8px}
+.err{min-height:0;margin-top:6px}
 </style>
 </head>
 <body>
-<main><div class="card" id="app"><p class="mut">Yükleniyor…</p></div></main>
+<main><div id="app"><div class="spin"></div></div></main>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -124,15 +188,16 @@ async function init(){
 function lobby(err){
   unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];code=null;room=null;players=[];moves=[];
   if(mvUnsub){try{mvUnsub()}catch(e){}mvUnsub=null}mvRound=undefined;bot=null;scoredLocal=-1;revealed=false;if(realDb){if(db&&db.hook)db.hook=null;db=realDb}
-  invOpen=false;friendsCache=null;invSent={};pickG=false;
-  $('#app').innerHTML=`<div class="top"><b>Merhaba, ${esc(me.name)} 👋</b><div><button class="sm" id="pf">Profil</button> <button class="sm" id="fr">Arkadaşlar</button> <button class="sm" id="lo">Çıkış</button></div></div>
+  invOpen=false;friendsCache=null;invSent={};pickG=false;hadMine=false;hadOpp=false;notice='';oppKey='';lastStale=false;
+  $('#app').innerHTML=`<div class="appbar"><div class="brand">🎮 İki Kişilik Oyunlar</div><div class="nav"><button class="sm" id="pf">Profil</button><button class="sm" id="fr">Arkadaşlar</button><button class="sm" id="lo">Çıkış</button></div></div>
+  <div class="hello">${avatar(me.name,'lg')}<div><b style="font-size:18px">Merhaba, ${esc(me.name)}</b><div class="mut">Bir oyun seç, oda kur ya da koda katıl.</div></div></div>
   <div id="inv">${invHTML()}</div>
-  <div class="card"><b>Oda kur</b>
-    <select id="game">${Object.keys(GN).map(k=>`<option value="${k}">${GN[k]}</option>`).join('')}</select>
+  <div class="card"><h2>Oyun seç</h2>
+    <div class="tiles">${Object.keys(GN).map((k,i)=>`<button class="tile ${i?'':'sel'}" data-gs="${k}"><span class="ti">${GI[k]}</span><b>${GN[k]}</b><small>${GD[k]}</small></button>`).join('')}</div>
+    <input type="hidden" id="game" value="bs">
     <div class="row2"><button class="p" id="mk">Oda oluştur</button><button id="bt">Bota karşı 🤖</button></div></div>
-  <div class="card"><b>Odaya gir</b>
-    <input id="cd" maxlength="5" placeholder="Oda kodu" style="text-transform:uppercase">
-    <button class="p" id="jn">Katıl</button></div>
+  <div class="card"><h2>Odaya gir</h2>
+    <div class="row2"><input id="cd" maxlength="5" placeholder="Oda kodu" autocomplete="off" style="text-transform:uppercase;margin-bottom:0"><button class="p" id="jn" style="flex:0 0 auto">Katıl</button></div></div>
   <div class="err" id="er">${esc(err||'')}</div>`;
 }
 function setErr(t){const e=$('#er');if(e)e.textContent=t}
@@ -162,7 +227,12 @@ async function enter(c){
   try{
     const ref=db.doc(`rooms/${c}/players/${me.id}`);
     const s=await ref.get();
-    if(!s.exists)await ref.set({name:me.name,ready:false,t:Date.now()});
+    if(!s.exists){
+      const ps=await db.collection(`rooms/${c}/players`).get();
+      const rd=(await db.doc('rooms/'+c).get()).data()||{};
+      if(ps.size===0&&rd.host!==me.id)await db.doc('rooms/'+c).update({host:me.id,round:(rd.round||0)+1,score:{},draws:0});
+      await ref.set({name:me.name,ready:false,t:Date.now(),ping:Date.now()});
+    }
   }catch(e){setErr('Odaya girilemedi (yazma izni gerekli).');return}
   code=c;
   try{const v=ls.get(`bs_${c}_${me.id}`);ships=v?JSON.parse(v):Array(6).fill(null)}catch(e){ships=Array(6).fill(null)}
@@ -391,10 +461,14 @@ function render(){
   if(!room){a.innerHTML='<p class="mut">Oda yükleniyor…</p>';return}
   const fid=document.activeElement&&['gi','wi'].includes(document.activeElement.id)?document.activeElement.id:null;
   const opp=players.find(p=>p.id!==me.id),mine=players.find(p=>p.id===me.id);
-  let h=`<div class="top"><div><b>${{bs:'Amiral Battı',num:'4 Haneli Sayı',chess:'Satranç',rps:'Taş Kağıt Makas',mem:'Eşleştirme',who:'Ben Kimim'}[room.game]}</b><div class="mut">Oda kodu: <span class="code">${esc(code)}</span> <button class="sm" id="cp">Kopyala</button></div></div><div>${bot?'':'<button class="sm" id="iv">Davet et</button> '}<button class="sm" id="lv">Çık</button></div></div>`;
+  if(mine)hadMine=true;else if(hadMine){hadMine=false;lobby('Odadan çıkarıldın (bağlantın kopmuş görünüyordu).');return}
+  if(opp){hadOpp=true;notice=''}else if(hadOpp){hadOpp=false;notice='Rakip odadan ayrıldı, oda sıfırlandı. Yeni birini davet edebilir ya da kodu paylaşabilirsin.'}
+  const kp={};['sc','wsc'].forEach(i=>{const el=document.getElementById(i);if(el)kp[i]=[el.value,document.activeElement===el]});
+  let h=`<div class="top"><div class="rt"><span class="ti">${GI[room.game]||''}</span><div><b>${GN[room.game]||''}</b><div class="mut">Oda <span class="code">${esc(code)}</span> <button class="sm" id="cp">Kopyala</button></div></div></div><div>${bot?'':'<button class="sm" id="iv">Davet et</button> '}<button class="sm" id="lv">Çık</button></div></div>`;
   h+=invPanel();
   h+=scoreHTML();
-  if(!opp)h+='<div class="ban">Rakip bekleniyor… Oda kodunu arkadaşına gönder.</div>';
+  if(!opp)h+=`<div class="ban wait">${notice?`<div style="margin-bottom:6px">${esc(notice)}</div>`:''}Rakip bekleniyor… Oda kodu: <span class="code">${esc(code)}</span></div>`;
+  else if(oppStale(opp))h+='<div class="ban lose">Rakibin bağlantısı koptu gibi görünüyor. <button class="sm" id="kick">Odayı sıfırla</button></div>';
   const play=bothReady();
   if(play)checkScore();
   if(room.game==='bs')h+=play?playBS(opp):setupBS(mine,opp);
@@ -405,7 +479,8 @@ function render(){
   else h+=play?playNum(opp):setupNum(mine,opp);
   if(play&&winner())h+=endButtons(mine);
   if(play&&winner()){checkReveal(mine);recordResult()}
-  a.innerHTML=h;
+  a.innerHTML='<div class="card">'+h+'</div>';
+  for(const i in kp){const el=document.getElementById(i);if(el){el.value=kp[i][0];if(kp[i][1])el.focus()}}
   if(fid){const g=$('#'+fid);if(g){g.focus();g.setSelectionRange(g.value.length,g.value.length)}}
 }
 
@@ -501,6 +576,8 @@ document.addEventListener('click',async e=>{
   if(id==='iv'){invOpen=!invOpen;if(invOpen&&!friendsCache)loadFriends().then(render);return render()}
   if(id==='sg'){pickG=!pickG;return render()}
   if(id==='pcp'){try{await navigator.clipboard.writeText(profile.code);t.textContent='Kopyalandı'}catch(x){}return}
+  const gs=t.closest&&t.closest('[data-gs]');
+  if(gs){const k=gs.dataset.gs;$('#game').value=k;document.querySelectorAll('.tile').forEach(x=>x.classList.toggle('sel',x===gs));const b=$('#bt');if(b)b.style.display=['chess','mem','who'].includes(k)?'none':'';return}
   const dd=t.closest&&t.closest('[data-jn],[data-di],[data-df],[data-iv],[data-ng]');
   if(dd){
     const d=dd.dataset;
@@ -520,7 +597,8 @@ document.addEventListener('click',async e=>{
   const qq=t.closest&&t.closest('[data-q]');if(qq)return chessClick(+qq.dataset.q);
   if(id==='rm'){try{await db.doc(`rooms/${code}/players/${me.id}`).update({rm:true})}catch(x){}return}
   if(id==='jn')return join();
-  if(id==='lv')return lobby();
+  if(id==='lv')return leaveRoom();
+  if(id==='kick'){const o=players.find(p=>p.id!==me.id);if(o)try{await dropPlayer(o.id)}catch(x){}return}
   if(id==='cp'){try{await navigator.clipboard.writeText(code);t.textContent='Kopyalandı'}catch(x){}return}
   if(id==='rot'){horiz=!horiz;return render()}
   if(id==='rnd')return randomShips();
@@ -697,8 +775,8 @@ let revealed=false,scoredLocal=-1;
 const firstId=()=>(room.round||0)%2===0?room.host:other(room.host);
 function scoreHTML(){
   if(players.length<2)return'';
-  const sc=room.score||{},[a,b]=players,nm=p=>esc(p.name)+(p.id===me.id?' (sen)':'');
-  return`<div class="ban" style="text-align:center;background:var(--card);border:1px solid var(--bd)">Skor · ${nm(a)} <b>${sc[a.id]||0}</b> – <b>${sc[b.id]||0}</b> ${nm(b)}${room.draws?` · Berabere: ${room.draws}`:''}</div>`;
+  const sc=room.score||{},[a,b]=players;
+  return`<div class="sb"><div class="sbp">${avatar(a.name)}<span class="nm">${esc(a.name)}${a.id===me.id?' (sen)':''}</span></div><div class="sbn">${sc[a.id]||0} – ${sc[b.id]||0}</div><div class="sbp r"><span class="nm">${esc(b.name)}${b.id===me.id?' (sen)':''}</span>${avatar(b.name)}</div></div>${room.draws?`<p class="mut" style="text-align:center;margin:-6px 0 10px">Berabere: ${room.draws}</p>`:''}`;
 }
 async function checkScore(){
   const r=room.round||0;
@@ -732,6 +810,35 @@ function numOverP(mv,first){
   }
   return null;
 }
+/* ---------- arayüz yardımcıları, oda sıfırlama ---------- */
+const GI={bs:'🚢',num:'🔢',chess:'♞',rps:'✌️',mem:'🧩',who:'🕵️'};
+const GD={bs:'Rakibin gemilerini batır',num:'4 haneli sayıyı bul',chess:'Tam, eksik taşla ya da körlemesine',rps:'İlk 3 puanı alan kazanır',mem:'Emoji çiftlerini eşleştir',who:'Evet/hayır sorularıyla tahmin et'};
+const avatar=(n,c='')=>{n=String(n||'?').trim();let h=0;for(const ch of n)h=(h*31+ch.charCodeAt(0))%360;const f=(Array.from(n)[0]||'?').toUpperCase();return`<span class="av ${c}" style="background:hsl(${h} 55% 42%)">${esc(f)}</span>`};
+let hadMine=false,hadOpp=false,notice='',oppKey='',oppAt=0,lastStale=false;
+function oppStale(o){
+  if(!o||o.ping===undefined)return false;
+  const k=o.id+':'+o.ping;
+  if(k!==oppKey){oppKey=k;oppAt=Date.now()}
+  return Date.now()-oppAt>60000;
+}
+async function dropPlayer(pid){
+  const rest=players.filter(p=>p.id!==pid);
+  await db.doc(`rooms/${code}/players/${pid}`).delete();
+  if(rest.length){
+    await db.doc('rooms/'+code).update({host:rest[0].id,round:(room.round||0)+1,score:{},draws:0,seed:Math.floor(Math.random()*2147483647)});
+    await db.doc(`rooms/${code}/players/${rest[0].id}`).update({ready:false,rm:false,rv:null});
+  }
+}
+async function leaveRoom(){
+  if(code&&room&&!bot){try{await dropPlayer(me.id)}catch(e){}}
+  lobby();
+}
+setInterval(()=>{
+  if(!code||bot||!room)return;
+  db.doc(`rooms/${code}/players/${me.id}`).update({ping:Date.now()}).catch(()=>{});
+  const st=oppStale(players.find(p=>p.id!==me.id));
+  if(st!==lastStale){lastStale=st;render()}
+},20000);
 /* ---------- hesaplar, profil, arkadaşlar, davet, oyun değiştirme ---------- */
 let authMode='login',pendingName='',profile=null,invUnsub=null,invites=[],invOpen=false,friendsCache=null,invSent={},pickG=false,recLocal={};
 const GN={bs:'Amiral Battı',num:'4 Haneli Sayı',chess:'Satranç',rps:'Taş Kağıt Makas',mem:'Eşleştirme',who:'Ben Kimim'};
@@ -739,13 +846,14 @@ const AERR={'auth/email-already-in-use':'Bu e-posta zaten kayıtlı. Giriş yapm
 function genFriendCode(){const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789';return Array.from({length:6},()=>A[Math.floor(Math.random()*A.length)]).join('')}
 function authScreen(err){
   const su=authMode==='signup';
-  $('#app').innerHTML=`<h1>İki Kişilik Oyunlar</h1>
-  <div class="row2 modes"><button id="am-login" class="${su?'':'p'}">Giriş yap</button><button id="am-signup" class="${su?'p':''}">Üye ol</button></div>
-  ${su?'<input id="an" maxlength="16" placeholder="Takma ad (oyunda görünür)" autocomplete="nickname">':''}
-  <input id="ae" type="email" placeholder="E-posta" autocomplete="email">
-  <input id="ap" type="password" placeholder="Şifre (en az 6 karakter)" autocomplete="${su?'new-password':'current-password'}">
-  <button class="p" id="ago" style="width:100%">${su?'Üye ol':'Giriş yap'}</button>
-  <div class="err" id="er">${esc(err||'')}</div>`;
+  $('#app').innerHTML=`<div class="card auth">
+  <div class="hero"><div class="big-emoji">🎮</div><h1>İki Kişilik Oyunlar</h1><p class="mut">Arkadaşınla oda kur, 6 farklı oyun oyna, skoru tut.</p></div>
+  <div class="row2 modes" style="margin-bottom:12px"><button id="am-login" class="${su?'':'p'}">Giriş yap</button><button id="am-signup" class="${su?'p':''}">Üye ol</button></div>
+  ${su?'<label class="fl">Takma ad<input id="an" maxlength="16" placeholder="Oyunda görünecek ad" autocomplete="nickname"></label>':''}
+  <label class="fl">E-posta<input id="ae" type="email" placeholder="ornek@mail.com" autocomplete="email"></label>
+  <label class="fl">Şifre<input id="ap" type="password" placeholder="En az 6 karakter" autocomplete="${su?'new-password':'current-password'}"></label>
+  <button class="p" id="ago" style="width:100%;margin-top:4px">${su?'Üye ol':'Giriş yap'}</button>
+  <div class="err" id="er">${esc(err||'')}</div></div>`;
 }
 async function doAuth(){
   const e=$('#ae').value.trim(),p=$('#ap').value,su=authMode==='signup';
@@ -775,7 +883,7 @@ async function joinRoom(c){
   }catch(e){setErr('Odaya girilemedi.')}
 }
 async function profileScreen(){
-  $('#app').innerHTML='<p class="mut">Yükleniyor…</p>';
+  $('#app').innerHTML='<div class="spin"></div>';
   let rs=[];
   try{rs=(await realDb.collection(`users/${me.id}/results`).get()).docs.map(d=>d.data())}catch(e){}
   const by={},tot={w:0,l:0,d:0},opp={};
@@ -787,25 +895,29 @@ async function profileScreen(){
       const og=o.g[r.game]=o.g[r.game]||{w:0,l:0,d:0};og[r.res]++;
     }
   });
-  const cell='padding:6px 4px;text-align:center;border-bottom:1px solid var(--bd)';
-  const row=(n,g)=>`<tr><td style="${cell};text-align:left">${n}</td><td style="${cell}">${g.w}</td><td style="${cell}">${g.l}</td><td style="${cell}">${g.d}</td></tr>`;
-  const head='<tr><th style="text-align:left;padding:4px">Oyun</th><th>Galibiyet</th><th>Mağlubiyet</th><th>Beraberlik</th></tr>';
+  const bar=g=>{const n=g.w+g.l+g.d;if(!n)return'<div class="bar"></div>';return`<div class="bar"><i style="width:${g.w/n*100}%;background:var(--ok)"></i><i style="width:${g.d/n*100}%;background:var(--mut)"></i><i style="width:${g.l/n*100}%;background:var(--bad)"></i></div>`};
+  const row=k=>{const g=by[k]||{w:0,l:0,d:0};return`<div class="grow"><span class="gi">${GI[k]}</span><div class="gm"><div class="gn">${GN[k]}</div>${bar(g)}</div><span class="gc"><span class="w">${g.w}</span> / <span class="l">${g.l}</span> / <span class="d">${g.d}</span></span></div>`};
   const top=Object.values(opp).sort((a,b)=>b.n-a.n)[0];
-  const topHTML=top?`<div class="card"><b>En çok oynadığın rakip: ${esc(top.name)}</b><p class="mut">${top.n} oyun · senin açından ${top.w} galibiyet, ${top.l} mağlubiyet, ${top.d} beraberlik</p><table style="width:100%;border-collapse:collapse">${head}${Object.keys(top.g).map(k=>row(GN[k],top.g[k])).join('')}</table></div>`:'<div class="card"><span class="mut">Henüz bir arkadaşınla oyun oynamadın.</span></div>';
-  $('#app').innerHTML=`<div class="top"><b>Profil</b><button class="sm" id="bk">Geri</button></div>
-  <div class="card"><div class="mut">Takma ad</div><b>${esc(me.name)}</b><div class="mut" style="margin-top:8px">Arkadaş kodun</div><span class="code">${esc(profile.code)}</span> <button class="sm" id="pcp">Kopyala</button></div>
-  <div class="card"><b>Tüm oyunlar</b><p class="mut">Bota karşı oynananlar dahil · toplam ${tot.w+tot.l+tot.d} oyun</p><table style="width:100%;border-collapse:collapse">${head}${Object.keys(GN).map(k=>row(GN[k],by[k]||{w:0,l:0,d:0})).join('')}${row('<b>Toplam</b>',tot)}</table></div>${topHTML}`;
+  const topHTML=top?`<div class="card"><h2>En çok oynadığın rakip</h2><div class="hello" style="margin-bottom:8px">${avatar(top.name)}<div><b>${esc(top.name)}</b><div class="mut">${top.n} oyun</div></div></div>
+    <div class="st3"><div class="st g"><b>${top.w}</b><span>Senin galibiyetin</span></div><div class="st l"><b>${top.l}</b><span>Senin mağlubiyetin</span></div><div class="st d"><b>${top.d}</b><span>Beraberlik</span></div></div>
+    <div style="margin-top:10px">${Object.keys(top.g).map(k=>{const g=top.g[k];return`<div class="grow"><span class="gi">${GI[k]}</span><div class="gm"><div class="gn">${GN[k]}</div>${bar(g)}</div><span class="gc"><span class="w">${g.w}</span> / <span class="l">${g.l}</span> / <span class="d">${g.d}</span></span></div>`}).join('')}</div></div>`
+    :'<div class="card"><h2>En çok oynadığın rakip</h2><p class="mut" style="margin:0">Henüz bir arkadaşınla oyun oynamadın.</p></div>';
+  $('#app').innerHTML=`<div class="appbar"><div class="brand">Profil</div><button class="sm" id="bk">← Geri</button></div>
+  <div class="card"><div class="hello" style="margin-bottom:0">${avatar(me.name,'lg')}<div><b style="font-size:18px">${esc(me.name)}</b><div class="mut" style="margin-top:4px">Arkadaş kodun <span class="code">${esc(profile.code)}</span> <button class="sm" id="pcp">Kopyala</button></div></div></div>
+  <div class="st3"><div class="st g"><b>${tot.w}</b><span>Galibiyet</span></div><div class="st l"><b>${tot.l}</b><span>Mağlubiyet</span></div><div class="st d"><b>${tot.d}</b><span>Beraberlik</span></div></div></div>
+  <div class="card"><h2>Oyunlara göre</h2><p class="mut" style="margin-top:-6px">Galibiyet / mağlubiyet / beraberlik · bota karşı oynananlar dahil</p>${Object.keys(GN).map(row).join('')}</div>${topHTML}`;
 }
 async function loadFriends(){
   try{friendsCache=(await realDb.collection(`users/${me.id}/friends`).get()).docs.map(d=>({id:d.id,...d.data()}))}catch(e){friendsCache=[]}
   return friendsCache;
 }
 async function friendsScreen(msg){
+  $('#app').innerHTML='<div class="spin"></div>';
   const fl=await loadFriends();
-  $('#app').innerHTML=`<div class="top"><b>Arkadaşlar</b><button class="sm" id="bk">Geri</button></div>
-  <div class="card"><div class="mut">Senin arkadaş kodun (arkadaşına ver)</div><span class="code">${esc(profile.code)}</span> <button class="sm" id="pcp">Kopyala</button></div>
-  <div class="card"><b>Arkadaş ekle</b><input id="fc" maxlength="6" placeholder="Arkadaşın kodu" style="text-transform:uppercase"><button class="p" id="af">Ekle</button><div class="err" id="er">${esc(msg||'')}</div></div>
-  ${fl.length?fl.map(f=>`<div class="card row2" style="align-items:center"><span>${esc(f.name)}</span><button class="sm" data-df="${esc(f.id)}" style="flex:0 0 auto">Çıkar</button></div>`).join(''):'<p class="mut">Henüz arkadaşın yok.</p>'}`;
+  $('#app').innerHTML=`<div class="appbar"><div class="brand">Arkadaşlar</div><button class="sm" id="bk">← Geri</button></div>
+  <div class="card"><h2>Arkadaş kodun</h2><span class="code">${esc(profile.code)}</span> <button class="sm" id="pcp">Kopyala</button><p class="mut" style="margin:8px 0 0">Bu kodu arkadaşına ver, o da seni ekleyebilsin.</p></div>
+  <div class="card"><h2>Arkadaş ekle</h2><div class="row2"><input id="fc" maxlength="6" placeholder="Arkadaşının kodu" autocomplete="off" style="text-transform:uppercase;margin-bottom:0"><button class="p" id="af" style="flex:0 0 auto">Ekle</button></div><div class="err" id="er">${esc(msg||'')}</div></div>
+  <div class="card"><h2>Arkadaş listesi (${fl.length})</h2>${fl.length?fl.map(f=>`<div class="frow">${avatar(f.name)}<span class="n">${esc(f.name)}</span><button class="sm" data-df="${esc(f.id)}">Çıkar</button></div>`).join(''):'<p class="mut" style="margin:0">Henüz arkadaşın yok.</p>'}</div>`;
 }
 async function addFriend(){
   const c=$('#fc').value.trim().toUpperCase();
@@ -844,7 +956,7 @@ function endButtons(mine){
   const games=Object.keys(GN).filter(k=>!bot||['bs','num','rps'].includes(k));
   let h=mine&&mine.rm?'<p class="mut" style="text-align:center">Rövanş istendi, rakip bekleniyor…</p>':'';
   h+=`<div class="row2" style="margin-top:12px">${mine&&mine.rm?'':'<button class="p" id="rm">Rövanş 🔁</button>'}<button id="sg">Oyun değiştir</button></div>`;
-  if(pickG)h+='<div class="card" style="margin-top:10px"><b>Yeni oyun seç (skor korunur)</b><div class="row2" style="flex-wrap:wrap;margin-top:6px">'+games.map(k=>`<button data-ng="${k}">${GN[k]}</button>`).join('')+'</div></div>';
+  if(pickG)h+='<div class="card" style="margin-top:10px"><b>Yeni oyun seç (skor korunur)</b><div class="row2" style="flex-wrap:wrap;margin-top:6px">'+games.map(k=>`<button data-ng="${k}">${GI[k]} ${GN[k]}</button>`).join('')+'</div></div>';
   return h;
 }
 async function changeGame(k){

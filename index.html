@@ -190,7 +190,7 @@ async function init(){
 function lobby(err){
   unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];code=null;room=null;players=[];moves=[];
   if(mvUnsub){try{mvUnsub()}catch(e){}mvUnsub=null}mvRound=undefined;bot=null;scoredLocal=-1;revealed=false;if(realDb){if(db&&db.hook)db.hook=null;db=realDb}
-  invWatch.forEach(u=>{try{u()}catch(e){}});invWatch=[];invOpen=false;friendsCache=null;invSent={};pickG=false;hadMine=false;hadOpp=false;notice='';oppKey='';lastStale=false;
+  invWatch.forEach(u=>{try{u()}catch(e){}});invWatch=[];leaving=false;invOpen=false;friendsCache=null;invSent={};pickG=false;hadMine=false;hadOpp=false;notice='';oppKey='';lastStale=false;
   sweepRooms();
   $('#app').innerHTML=`<div class="appbar"><div class="brand">🎮 İki Kişilik Oyunlar</div><div class="nav"><button class="sm" id="pf">Profil</button><button class="sm" id="fr">Arkadaşlar</button><button class="sm" id="lo">Çıkış</button></div></div>
   <div class="hello">${avatar(me.name,'lg')}<div><b style="font-size:18px">Merhaba, ${esc(me.name)}</b><div class="mut">Bir oyun seç, oda kur ya da koda katıl.</div></div></div>
@@ -464,7 +464,7 @@ function render(){
   if(!room){a.innerHTML='<p class="mut">Oda yükleniyor…</p>';return}
   const fid=document.activeElement&&['gi','wi'].includes(document.activeElement.id)?document.activeElement.id:null;
   const opp=players.find(p=>p.id!==me.id),mine=players.find(p=>p.id===me.id);
-  if(mine)hadMine=true;else if(hadMine){hadMine=false;lobby('Odadan çıkarıldın (bağlantın kopmuş görünüyordu).');return}
+  if(mine)hadMine=true;else if(hadMine&&!leaving){hadMine=false;lobby('Odadan çıkarıldın (bağlantın kopmuş görünüyordu).');return}
   if(opp){if(!hadOpp)invSent={};hadOpp=true;notice=''}else if(hadOpp){hadOpp=false;invSent={};notice='Rakip odadan ayrıldı, oda sıfırlandı. Yeni birini davet edebilir ya da kodu paylaşabilirsin.'}
   const kp={};['sc','wsc'].forEach(i=>{const el=document.getElementById(i);if(el)kp[i]=[el.value,document.activeElement===el]});
   let h=`<div class="top"><div class="rt"><span class="ti">${GI[room.game]||''}</span><div><b>${GN[room.game]||''}</b><div class="mut">Oda <span class="code">${esc(code)}</span> <button class="sm" id="cp">Kopyala</button></div></div></div><div>${bot?'':'<button class="sm" id="iv">Davet et</button> '}<button class="sm" id="lv">Çık</button></div></div>`;
@@ -825,18 +825,26 @@ function oppIdle(o){
   return Date.now()-oppAt;
 }
 function oppStale(o){return oppIdle(o)>60000}
+let leaving=false;
 async function dropPlayer(pid){
-  const rest=players.filter(p=>p.id!==pid);
-  await db.doc(`rooms/${code}/players/${pid}`).delete();
-  if(!rest.length){await deleteRoom(code);return}
-  if(rest.length){
-    await db.doc('rooms/'+code).update({host:rest[0].id,round:(room.round||0)+1,score:{},draws:0,seed:Math.floor(Math.random()*2147483647)});
-    await db.doc(`rooms/${code}/players/${rest[0].id}`).update({ready:false,rm:false,rv:null});
-  }
+  const c=code,rm=room,rest=players.filter(p=>p.id!==pid);
+  await db.doc(`rooms/${c}/players/${pid}`).delete();
+  if(!rest.length){await deleteRoom(c);return}
+  await db.doc('rooms/'+c).update({host:rest[0].id,round:(rm.round||0)+1,score:{},draws:0,seed:Math.floor(Math.random()*2147483647)});
+  await db.doc(`rooms/${c}/players/${rest[0].id}`).update({ready:false,rm:false,rv:null});
 }
 async function leaveRoom(){
-  if(code&&room&&!bot){try{await dropPlayer(me.id)}catch(e){}}
-  lobby();
+  const c=code,o=players.find(p=>p.id!==me.id);
+  let err='';
+  if(c&&room&&!bot){
+    leaving=true;
+    try{
+      /* tek başımızsak ya da rakip hayalet kaldıysa (40 sn+ ping yok) odayı komple sil */
+      if(!o||(o.ping!==undefined&&oppIdle(o)>=40000))await deleteRoom(c);
+      else await dropPlayer(me.id);
+    }catch(e){err='Oda silinemedi ('+(e.code||e.message)+')'}
+  }
+  lobby(err);
 }
 let lastAck=0,dropping=false,visSince=Date.now();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)visSince=Date.now()});
@@ -877,7 +885,7 @@ async function sweepRooms(){
     const rs=await realDb.collection('rooms').get();
     for(const r of rs.docs){
       const c=r.id,d=r.data();
-      if(c===code||Date.now()-(d.created||0)<10*60000)continue;
+      if(c===code||Date.now()-(d.created||0)<2*60000)continue;
       const ps=(await realDb.collection(`rooms/${c}/players`).get()).docs.map(x=>x.data());
       const dead=!ps.length||ps.every(x=>Date.now()-(x.ping||x.t||0)>(x.ping?5*60000:6*3600e3));
       if(dead)await deleteRoom(c);

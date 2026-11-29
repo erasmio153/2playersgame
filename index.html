@@ -130,7 +130,7 @@ button.sm{padding:6px 12px;font-size:13px;border-radius:10px}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getDatabase, ref, get, set, update, remove, onValue, off, query as rtdbQuery, orderByChild, equalTo, onDisconnect } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getFirestore, doc as fsDoc, collection as fsCol, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, onSnapshot as fsOnSnap } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAh4NDUDe8BMBSPz2U0yWE5lWIP9vtSiuk",
@@ -142,43 +142,20 @@ const firebaseConfig = {
 };
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
-const rtdb = getDatabase(fbApp);
-const wd = s => ({ id: s.key, exists: s.exists(), data: () => s.val() });
+const fs = getFirestore(fbApp);
+const wd = s => ({ id: s.id, exists: s.exists(), data: () => s.data() });
 const fbAdapter = {
   doc: p => ({
-    delete: () => remove(ref(rtdb, p)),
-    get: async () => wd(await get(ref(rtdb, p))),
-    set: d => set(ref(rtdb, p), d),
-    update: d => update(ref(rtdb, p), d),
-    onSnapshot: (f, e) => {
-      const r = ref(rtdb, p);
-      onValue(r, s => f(wd(s)), e ? err => e(err) : undefined);
-      return () => off(r);
-    }
+    delete: () => deleteDoc(fsDoc(fs, p)),
+    get: async () => wd(await getDoc(fsDoc(fs, p))),
+    set: d => setDoc(fsDoc(fs, p), d),
+    update: d => updateDoc(fsDoc(fs, p), d),
+    onSnapshot: (f, e) => fsOnSnap(fsDoc(fs, p), s => f(wd(s)), e)
   }),
   collection: c => ({
-    get: async () => {
-      const s = await get(ref(rtdb, c));
-      const docs = [];
-      s.forEach(child => { docs.push({ id: child.key, exists: true, data: () => child.val() }); });
-      return { docs, size: docs.length };
-    },
-    whereEq: async (f, v) => {
-      const q = rtdbQuery(ref(rtdb, c), orderByChild(f), equalTo(v));
-      const s = await get(q);
-      const docs = [];
-      s.forEach(child => { docs.push({ id: child.key, exists: true, data: () => child.val() }); });
-      return { docs, size: docs.length };
-    },
-    onSnapshot: (f, e) => {
-      const r = ref(rtdb, c);
-      onValue(r, snap => {
-        const docs = [];
-        snap.forEach(child => { docs.push({ id: child.key, exists: true, data: () => child.val() }); });
-        f({ docs, size: docs.length });
-      }, e ? err => e(err) : undefined);
-      return () => off(r);
-    }
+    get: () => getDocs(fsCol(fs, c)),
+    whereEq: (f, v) => getDocs(query(fsCol(fs, c), where(f, '==', v))),
+    onSnapshot: (f, e) => fsOnSnap(fsCol(fs, c), f, e)
   })
 };
 const $=s=>document.querySelector(s);
@@ -186,7 +163,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 const safe=s=>String(s).replace(/[^A-Za-z0-9_\-.~:@+]/g,'_');
 const LENS=[4,4,3,3,2,2], NUMRE=/^[1-9][0-9]{3}$/;
-let db=null,me={id:null,name:''},code=null,room=null,players=[],moves=[],unsubs=[],ships=Array(6).fill(null),horiz=true,busy=false,resolving=false,gval='',secret=null,realDb=null,bot=null,mvUnsub=null,mvRound,rematching=false,discRef=null;
+let db=null,me={id:null,name:''},code=null,room=null,players=[],moves=[],unsubs=[],ships=Array(6).fill(null),horiz=true,busy=false,resolving=false,gval='',secret=null,realDb=null,bot=null,mvUnsub=null,mvRound,rematching=false;
 
 async function init(){
   db=fbAdapter;realDb=db;
@@ -204,14 +181,13 @@ async function init(){
         profile={name:(pendingName||(u.email||'Oyuncu').split('@')[0]).slice(0,16),code:genFriendCode()};
         await realDb.doc('users/'+me.id).set(profile);
       }
-    }catch(e){authScreen('Profil yüklenemedi ('+(e.code||e.message)+'). Veritabanı kurallarını kontrol et.');return}
+    }catch(e){authScreen('Profil yüklenemedi ('+(e.code||e.message)+'). Firestore kurallarını kontrol et.');return}
     me.name=profile.name;
     subInvites();
     lobby();
   });
 }
 function lobby(err){
-  if(discRef){try{discRef.cancel()}catch(e){}discRef=null}
   unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];code=null;room=null;players=[];moves=[];
   if(mvUnsub){try{mvUnsub()}catch(e){}mvUnsub=null}mvRound=undefined;bot=null;scoredLocal=-1;revealed=false;if(realDb){if(db&&db.hook)db.hook=null;db=realDb}
   invWatch.forEach(u=>{try{u()}catch(e){}});invWatch=[];invOpen=false;friendsCache=null;invSent={};pickG=false;hadMine=false;hadOpp=false;notice='';oppKey='';lastStale=false;
@@ -237,7 +213,7 @@ async function create(){
       const c=Array.from({length:5},()=>A[Math.floor(Math.random()*A.length)]).join('');
       if(!(await db.doc('rooms/'+c).get()).exists){await db.doc('rooms/'+c).set({game,host:me.id,created:Date.now(),round:0,seed:Math.floor(Math.random()*2147483647),score:{},draws:0});addMine(c);return enter(c)}
     }
-  }catch(e){setErr('Oda kurulamadı. Yazma iznin olduğundan emin ol.')}
+  }catch(e){setErr('Oda kurulamadı. Yazma iznin olduğundan emin ol (Contributor/Editor).')}
 }
 async function join(){
   if(!nameOk())return;
@@ -252,41 +228,22 @@ async function join(){
 }
 async function enter(c){
   try{
-    const refDoc=db.doc(`rooms/${c}/players/${me.id}`);
-    const s=await refDoc.get();
-    const ps=await db.collection(`rooms/${c}/players`).get();
+    const ref=db.doc(`rooms/${c}/players/${me.id}`);
+    const s=await ref.get();
     if(!s.exists){
+      const ps=await db.collection(`rooms/${c}/players`).get();
       const rd=(await db.doc('rooms/'+c).get()).data()||{};
       if(ps.size===0&&rd.host!==me.id)await db.doc('rooms/'+c).update({host:me.id,round:(rd.round||0)+1,score:{},draws:0});
-      await refDoc.set({name:me.name,ready:false,t:Date.now(),ping:Date.now()});
-    }
-    if(!bot){
-      const otherPlayers=ps.docs.filter(d=>d.id!==me.id);
-      const targetPath=otherPlayers.length===0?`rooms/${c}`:`rooms/${c}/players/${me.id}`;
-      discRef=onDisconnect(ref(rtdb,targetPath));
-      await discRef.remove();
+      await ref.set({name:me.name,ready:false,t:Date.now(),ping:Date.now()});
     }
   }catch(e){setErr('Odaya girilemedi (yazma izni gerekli).');return}
   code=c;
   try{const v=ls.get(`bs_${c}_${me.id}`);ships=v?JSON.parse(v):Array(6).fill(null)}catch(e){ships=Array(6).fill(null)}
   secret=ls.get(`num_${c}_${me.id}`);gval='';wsec=ls.get(`who_${c}_${me.id}`)||'';wval='';
   unsubs=[
-    db.doc('rooms/'+c).onSnapshot(s=>{
-      room=s.exists?s.data():null;
-      if(!room&&code){lobby('Oda kapatıldı.');return}
-      if(room){syncRound();autoReady()}
-      render();
-    }),
-    db.collection(`rooms/${c}/players`).onSnapshot(s=>{
-      players=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.t-b.t);
-      if(!bot&&code&&players.some(p=>p.id===me.id)){
-        const targetPath=players.length===1?`rooms/${code}`:`rooms/${code}/players/${me.id}`;
-        if(discRef){discRef.cancel().catch(()=>{})}
-        discRef=onDisconnect(ref(rtdb,targetPath));
-        discRef.remove().catch(()=>{});
-      }
-      checkRematch();autoReady();render();
-    })
+    db.doc('rooms/'+c).onSnapshot(s=>{room=s.exists?s.data():null;if(room){syncRound();autoReady()}render()}),
+    db.collection(`rooms/${c}/players`).onSnapshot(s=>{players=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.t-b.t);checkRematch();autoReady();render()}),
+    
   ];
   render();
 }
@@ -877,7 +834,6 @@ async function dropPlayer(pid){
   }
 }
 async function leaveRoom(){
-  if(discRef){try{await discRef.cancel()}catch(e){}discRef=null}
   if(code&&room&&!bot){try{await dropPlayer(me.id)}catch(e){}}
   lobby();
 }
@@ -889,6 +845,14 @@ setInterval(()=>{
 },20000);
 /* ---------- boş odaları silme ---------- */
 async function deleteRoom(c){
+  const rd=await realDb.doc('rooms/'+c).get();
+  const rounds=rd.exists?(rd.data().round||0):0;
+  const cols=['moves','players'];
+  for(let r=0;r<=rounds;r++)cols.push('m'+r);
+  for(const col of cols){
+    const sn=await realDb.collection(`rooms/${c}/${col}`).get();
+    await Promise.all(sn.docs.map(d=>realDb.doc(`rooms/${c}/${col}/${d.id}`).delete()));
+  }
   await realDb.doc('rooms/'+c).delete();
 }
 function addMine(c){

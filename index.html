@@ -191,6 +191,7 @@ function lobby(err){
   unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];code=null;room=null;players=[];moves=[];
   if(mvUnsub){try{mvUnsub()}catch(e){}mvUnsub=null}mvRound=undefined;bot=null;scoredLocal=-1;revealed=false;if(realDb){if(db&&db.hook)db.hook=null;db=realDb}
   invWatch.forEach(u=>{try{u()}catch(e){}});invWatch=[];invOpen=false;friendsCache=null;invSent={};pickG=false;hadMine=false;hadOpp=false;notice='';oppKey='';lastStale=false;
+  sweepRooms();
   $('#app').innerHTML=`<div class="appbar"><div class="brand">🎮 İki Kişilik Oyunlar</div><div class="nav"><button class="sm" id="pf">Profil</button><button class="sm" id="fr">Arkadaşlar</button><button class="sm" id="lo">Çıkış</button></div></div>
   <div class="hello">${avatar(me.name,'lg')}<div><b style="font-size:18px">Merhaba, ${esc(me.name)}</b><div class="mut">Bir oyun seç, oda kur ya da koda katıl.</div></div></div>
   <div id="inv">${invHTML()}</div>
@@ -210,7 +211,7 @@ async function create(){
   try{
     for(let t=0;t<6;t++){
       const c=Array.from({length:5},()=>A[Math.floor(Math.random()*A.length)]).join('');
-      if(!(await db.doc('rooms/'+c).get()).exists){await db.doc('rooms/'+c).set({game,host:me.id,created:Date.now(),round:0,seed:Math.floor(Math.random()*2147483647),score:{},draws:0});return enter(c)}
+      if(!(await db.doc('rooms/'+c).get()).exists){await db.doc('rooms/'+c).set({game,host:me.id,created:Date.now(),round:0,seed:Math.floor(Math.random()*2147483647),score:{},draws:0});addMine(c);return enter(c)}
     }
   }catch(e){setErr('Oda kurulamadı. Yazma iznin olduğundan emin ol (Contributor/Editor).')}
 }
@@ -826,6 +827,7 @@ function oppStale(o){
 async function dropPlayer(pid){
   const rest=players.filter(p=>p.id!==pid);
   await db.doc(`rooms/${code}/players/${pid}`).delete();
+  if(!rest.length){await deleteRoom(code);return}
   if(rest.length){
     await db.doc('rooms/'+code).update({host:rest[0].id,round:(room.round||0)+1,score:{},draws:0,seed:Math.floor(Math.random()*2147483647)});
     await db.doc(`rooms/${code}/players/${rest[0].id}`).update({ready:false,rm:false,rv:null});
@@ -841,6 +843,41 @@ setInterval(()=>{
   const st=oppStale(players.find(p=>p.id!==me.id));
   if(st!==lastStale){lastStale=st;render()}
 },20000);
+/* ---------- boş odaları silme ---------- */
+async function deleteRoom(c){
+  const rd=await realDb.doc('rooms/'+c).get();
+  const rounds=rd.exists?(rd.data().round||0):0;
+  const cols=['moves','players'];
+  for(let r=0;r<=rounds;r++)cols.push('m'+r);
+  for(const col of cols){
+    const sn=await realDb.collection(`rooms/${c}/${col}`).get();
+    await Promise.all(sn.docs.map(d=>realDb.doc(`rooms/${c}/${col}/${d.id}`).delete()));
+  }
+  await realDb.doc('rooms/'+c).delete();
+}
+function addMine(c){
+  let l=[];try{l=JSON.parse(ls.get('myrooms')||'[]')}catch(e){}
+  l.push(c);ls.set('myrooms',JSON.stringify(l.slice(-20)));
+}
+let sweeping=false;
+async function sweepRooms(){
+  if(sweeping||!realDb)return;
+  sweeping=true;
+  try{
+    let list=[];try{list=JSON.parse(ls.get('myrooms')||'[]')}catch(e){}
+    const keep=[];
+    for(const c of list){
+      if(c===code){keep.push(c);continue}
+      const rd=await realDb.doc('rooms/'+c).get();
+      if(!rd.exists)continue;
+      const ps=(await realDb.collection(`rooms/${c}/players`).get()).docs.map(d=>d.data());
+      const dead=!ps.length||ps.every(x=>Date.now()-Math.max(x.ping||0,x.t||0)>2*3600e3);
+      if(dead)await deleteRoom(c);else keep.push(c);
+    }
+    ls.set('myrooms',JSON.stringify(keep.slice(-20)));
+  }catch(e){}
+  sweeping=false;
+}
 /* ---------- hesaplar, profil, arkadaşlar, davet, oyun değiştirme ---------- */
 let authMode='login',pendingName='',profile=null,invUnsub=null,invites=[],invOpen=false,friendsCache=null,invSent={},pickG=false,recLocal={};
 const GN={bs:'Amiral Battı',num:'4 Haneli Sayı',chess:'Satranç',rps:'Taş Kağıt Makas',mem:'Eşleştirme',who:'Ben Kimim'};

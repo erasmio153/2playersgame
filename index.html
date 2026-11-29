@@ -887,7 +887,7 @@ async function sweepRooms(){
       const c=r.id,d=r.data();
       if(c===code||Date.now()-(d.created||0)<2*60000)continue;
       const ps=(await realDb.collection(`rooms/${c}/players`).get()).docs.map(x=>x.data());
-      const dead=!ps.length||ps.every(x=>Date.now()-(x.ping||x.t||0)>(x.ping?5*60000:6*3600e3));
+      const dead=!ps.length||ps.every(x=>Date.now()-(x.ping||x.t||0)>(x.ping?2*60000:6*3600e3));
       if(dead)await deleteRoom(c);
     }
   }catch(e){}

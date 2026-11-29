@@ -465,7 +465,7 @@ function render(){
   const fid=document.activeElement&&['gi','wi'].includes(document.activeElement.id)?document.activeElement.id:null;
   const opp=players.find(p=>p.id!==me.id),mine=players.find(p=>p.id===me.id);
   if(mine)hadMine=true;else if(hadMine&&!leaving){hadMine=false;lobby('Odadan çıkarıldın (bağlantın kopmuş görünüyordu).');return}
-  if(opp){if(!hadOpp)invSent={};hadOpp=true;notice=''}else if(hadOpp){hadOpp=false;invSent={};notice='Rakip odadan ayrıldı, oda sıfırlandı. Yeni birini davet edebilir ya da kodu paylaşabilirsin.'}
+  if(opp){if(!hadOpp)invSent={};hadOpp=true;notice=''}else if(hadOpp){hadOpp=false;invSent={};resetMine(mine);notice='Rakip odadan ayrıldı, oda sıfırlandı. Yeni birini davet edebilir ya da kodu paylaşabilirsin.'}
   const kp={};['sc','wsc'].forEach(i=>{const el=document.getElementById(i);if(el)kp[i]=[el.value,document.activeElement===el]});
   let h=`<div class="top"><div class="rt"><span class="ti">${GI[room.game]||''}</span><div><b>${GN[room.game]||''}</b><div class="mut">Oda <span class="code">${esc(code)}</span> <button class="sm" id="cp">Kopyala</button></div></div></div><div>${bot?'':'<button class="sm" id="iv">Davet et</button> '}<button class="sm" id="lv">Çık</button></div></div>`;
   h+=invPanel();
@@ -826,6 +826,14 @@ function oppIdle(o){
 }
 function oppStale(o){return oppIdle(o)>60000}
 let leaving=false;
+/* rakip ayrılınca kendi hazır durumumuzu ve seçimlerimizi kendimiz sıfırlarız (rakibin yazması başarısız olsa da takılmasın) */
+function resetMine(mine){
+  ships=Array(6).fill(null);saveShips();
+  secret=null;ls.set(`num_${code}_${me.id}`,'');
+  wsec='';ls.set(`who_${code}_${me.id}`,'');
+  gval='';wval='';cm='full';crem=[];csel=null;revealed=false;
+  if(mine&&mine.ready)db.doc(`rooms/${code}/players/${me.id}`).update({ready:false,rm:false,rv:null}).catch(()=>{});
+}
 async function dropPlayer(pid){
   const c=code,rm=room,rest=players.filter(p=>p.id!==pid);
   await db.doc(`rooms/${c}/players/${pid}`).delete();

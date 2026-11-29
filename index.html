@@ -121,13 +121,15 @@ button.sm{padding:6px 12px;font-size:13px;border-radius:10px}
 .mc{border-radius:8px}
 .log{border-top:1px solid var(--bd);padding-top:8px}
 .err{min-height:0;margin-top:6px}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut);margin:2px 0 12px;cursor:pointer}
+.chk input{width:18px;height:18px;margin:0;padding:0}
 </style>
 </head>
 <body>
 <main><div id="app"><div class="spin"></div></div></main>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc as fsDoc, collection as fsCol, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, onSnapshot as fsOnSnap } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -188,7 +190,7 @@ async function init(){
 function lobby(err){
   unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];code=null;room=null;players=[];moves=[];
   if(mvUnsub){try{mvUnsub()}catch(e){}mvUnsub=null}mvRound=undefined;bot=null;scoredLocal=-1;revealed=false;if(realDb){if(db&&db.hook)db.hook=null;db=realDb}
-  invOpen=false;friendsCache=null;invSent={};pickG=false;hadMine=false;hadOpp=false;notice='';oppKey='';lastStale=false;
+  invWatch.forEach(u=>{try{u()}catch(e){}});invWatch=[];invOpen=false;friendsCache=null;invSent={};pickG=false;hadMine=false;hadOpp=false;notice='';oppKey='';lastStale=false;
   $('#app').innerHTML=`<div class="appbar"><div class="brand">🎮 İki Kişilik Oyunlar</div><div class="nav"><button class="sm" id="pf">Profil</button><button class="sm" id="fr">Arkadaşlar</button><button class="sm" id="lo">Çıkış</button></div></div>
   <div class="hello">${avatar(me.name,'lg')}<div><b style="font-size:18px">Merhaba, ${esc(me.name)}</b><div class="mut">Bir oyun seç, oda kur ya da koda katıl.</div></div></div>
   <div id="inv">${invHTML()}</div>
@@ -462,7 +464,7 @@ function render(){
   const fid=document.activeElement&&['gi','wi'].includes(document.activeElement.id)?document.activeElement.id:null;
   const opp=players.find(p=>p.id!==me.id),mine=players.find(p=>p.id===me.id);
   if(mine)hadMine=true;else if(hadMine){hadMine=false;lobby('Odadan çıkarıldın (bağlantın kopmuş görünüyordu).');return}
-  if(opp){hadOpp=true;notice=''}else if(hadOpp){hadOpp=false;notice='Rakip odadan ayrıldı, oda sıfırlandı. Yeni birini davet edebilir ya da kodu paylaşabilirsin.'}
+  if(opp){if(!hadOpp)invSent={};hadOpp=true;notice=''}else if(hadOpp){hadOpp=false;invSent={};notice='Rakip odadan ayrıldı, oda sıfırlandı. Yeni birini davet edebilir ya da kodu paylaşabilirsin.'}
   const kp={};['sc','wsc'].forEach(i=>{const el=document.getElementById(i);if(el)kp[i]=[el.value,document.activeElement===el]});
   let h=`<div class="top"><div class="rt"><span class="ti">${GI[room.game]||''}</span><div><b>${GN[room.game]||''}</b><div class="mut">Oda <span class="code">${esc(code)}</span> <button class="sm" id="cp">Kopyala</button></div></div></div><div>${bot?'':'<button class="sm" id="iv">Davet et</button> '}<button class="sm" id="lv">Çık</button></div></div>`;
   h+=invPanel();
@@ -814,7 +816,7 @@ function numOverP(mv,first){
 const GI={bs:'🚢',num:'🔢',chess:'♞',rps:'✌️',mem:'🧩',who:'🕵️'};
 const GD={bs:'Rakibin gemilerini batır',num:'4 haneli sayıyı bul',chess:'Tam, eksik taşla ya da körlemesine',rps:'İlk 3 puanı alan kazanır',mem:'Emoji çiftlerini eşleştir',who:'Evet/hayır sorularıyla tahmin et'};
 const avatar=(n,c='')=>{n=String(n||'?').trim();let h=0;for(const ch of n)h=(h*31+ch.charCodeAt(0))%360;const f=(Array.from(n)[0]||'?').toUpperCase();return`<span class="av ${c}" style="background:hsl(${h} 55% 42%)">${esc(f)}</span>`};
-let hadMine=false,hadOpp=false,notice='',oppKey='',oppAt=0,lastStale=false;
+let invWatch=[],hadMine=false,hadOpp=false,notice='',oppKey='',oppAt=0,lastStale=false;
 function oppStale(o){
   if(!o||o.ping===undefined)return false;
   const k=o.id+':'+o.ping;
@@ -850,8 +852,9 @@ function authScreen(err){
   <div class="hero"><div class="big-emoji">🎮</div><h1>İki Kişilik Oyunlar</h1><p class="mut">Arkadaşınla oda kur, 6 farklı oyun oyna, skoru tut.</p></div>
   <div class="row2 modes" style="margin-bottom:12px"><button id="am-login" class="${su?'':'p'}">Giriş yap</button><button id="am-signup" class="${su?'p':''}">Üye ol</button></div>
   ${su?'<label class="fl">Takma ad<input id="an" maxlength="16" placeholder="Oyunda görünecek ad" autocomplete="nickname"></label>':''}
-  <label class="fl">E-posta<input id="ae" type="email" placeholder="ornek@mail.com" autocomplete="email"></label>
+  <label class="fl">E-posta<input id="ae" type="email" placeholder="ornek@mail.com" autocomplete="email" value="${esc(ls.get('remail')||'')}"></label>
   <label class="fl">Şifre<input id="ap" type="password" placeholder="En az 6 karakter" autocomplete="${su?'new-password':'current-password'}"></label>
+  <label class="chk"><input type="checkbox" id="rem" ${ls.get('remember')!=='0'?'checked':''}> Beni hatırla</label>
   <button class="p" id="ago" style="width:100%;margin-top:4px">${su?'Üye ol':'Giriş yap'}</button>
   <div class="err" id="er">${esc(err||'')}</div></div>`;
 }
@@ -860,6 +863,9 @@ async function doAuth(){
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)){setErr('Geçerli bir e-posta yaz.');return}
   if(p.length<6){setErr('Şifre en az 6 karakter olmalı.');return}
   try{
+    const rem=$('#rem')?$('#rem').checked:true;
+    ls.set('remember',rem?'1':'0');ls.set('remail',rem?e:'');
+    await setPersistence(auth,rem?browserLocalPersistence:browserSessionPersistence);
     if(su){const n=$('#an').value.trim();if(!n){setErr('Bir takma ad yaz.');return}pendingName=n;await createUserWithEmailAndPassword(auth,e,p)}
     else await signInWithEmailAndPassword(auth,e,p);
   }catch(x){setErr(AERR[x.code]||('Hata: '+(x.code||x.message)))}
@@ -943,12 +949,18 @@ function invPanel(){
   if(!invOpen)return'';
   if(!friendsCache)return'<div class="card"><span class="mut">Arkadaşlar yükleniyor…</span></div>';
   if(!friendsCache.length)return'<div class="card"><span class="mut">Henüz arkadaşın yok. Lobideki Arkadaşlar bölümünden ekleyebilirsin.</span></div>';
-  return'<div class="card"><b>Arkadaşını davet et</b>'+friendsCache.map(f=>`<div class="row2" style="align-items:center;margin-top:6px"><span>${esc(f.name)}</span><button class="sm" data-iv="${esc(f.id)}" style="flex:0 0 auto" ${invSent[f.id]?'disabled':''}>${invSent[f.id]?'Davet gitti ✓':'Davet et'}</button></div>`).join('')+'</div>';
+  return'<div class="card"><b>Arkadaşını davet et</b>'+friendsCache.map(f=>`<div class="row2" style="align-items:center;margin-top:6px"><span>${esc(f.name)}</span><button class="sm" data-iv="${esc(f.id)}" style="flex:0 0 auto" ${invOk(f.id)?'disabled':''}>${invOk(f.id)?'Davet gitti ✓':'Davet et'}</button></div>`).join('')+'</div>';
 }
+const invOk=id=>invSent[id]&&Date.now()-invSent[id]<30000;
 async function sendInvite(fid){
+  const path=`users/${fid}/invites/${code}_${me.id}`;
   try{
-    await realDb.doc(`users/${fid}/invites/${code}_${me.id}`).set({from:me.name,fromId:me.id,room:code,game:room.game,t:Date.now()});
-    invSent[fid]=true;
+    await realDb.doc(path).set({from:me.name,fromId:me.id,room:code,game:room.game,t:Date.now()});
+    invSent[fid]=Date.now();
+    let un=null;
+    un=realDb.doc(path).onSnapshot(sn=>{if(!sn.exists){delete invSent[fid];if(un)un();render()}},()=>{});
+    invWatch.push(()=>{if(un)un()});
+    setTimeout(()=>{if(code)render()},30500);
   }catch(e){}
   render();
 }

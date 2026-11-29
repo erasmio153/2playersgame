@@ -818,11 +818,17 @@ const GI={bs:'🚢',num:'🔢',chess:'♞',rps:'✌️',mem:'🧩',who:'🕵️'
 const GD={bs:'Rakibin gemilerini batır',num:'4 haneli sayıyı bul',chess:'Tam, eksik taşla ya da körlemesine',rps:'İlk 3 puanı alan kazanır',mem:'Emoji çiftlerini eşleştir',who:'Evet/hayır sorularıyla tahmin et'};
 const avatar=(n,c='')=>{n=String(n||'?').trim();let h=0;for(const ch of n)h=(h*31+ch.charCodeAt(0))%360;const f=(Array.from(n)[0]||'?').toUpperCase();return`<span class="av ${c}" style="background:hsl(${h} 55% 42%)">${esc(f)}</span>`};
 let invWatch=[],hadMine=false,hadOpp=false,notice='',oppKey='',oppAt=0,lastStale=false;
-function oppStale(o){
-  if(!o||o.ping===undefined)return false;
+let lastAck=0,lastSweep=0,dropping=false;
+function oppIdle(o){
+  if(!o||o.ping===undefined)return 0;
   const k=o.id+':'+o.ping;
   if(k!==oppKey){oppKey=k;oppAt=Date.now()}
-  return Date.now()-oppAt>60000;
+  return Date.now()-oppAt;
+}
+function oppStale(o){return !!o&&o.ping!==undefined&&oppIdle(o)>(o.away?120000:20000)}
+function beat(){
+  if(!code||bot||!room)return;
+  db.doc(`rooms/${code}/players/${me.id}`).update({ping:Date.now(),away:!!document.hidden}).then(()=>{lastAck=Date.now()}).catch(()=>{});
 }
 async function dropPlayer(pid){
   const rest=players.filter(p=>p.id!==pid);
@@ -838,11 +844,18 @@ async function leaveRoom(){
   lobby();
 }
 setInterval(()=>{
+  beat();
   if(!code||bot||!room)return;
-  db.doc(`rooms/${code}/players/${me.id}`).update({ping:Date.now()}).catch(()=>{});
-  const st=oppStale(players.find(p=>p.id!==me.id));
+  const o=players.find(p=>p.id!==me.id);
+  const st=oppStale(o);
   if(st!==lastStale){lastStale=st;render()}
-},20000);
+  if(o&&o.ping!==undefined&&oppIdle(o)>(o.away?180000:35000)&&Date.now()-lastAck<15000&&!dropping){
+    dropping=true;
+    dropPlayer(o.id).catch(()=>{}).finally(()=>{dropping=false});
+  }
+},10000);
+document.addEventListener('visibilitychange',beat);
+window.addEventListener('online',beat);
 /* ---------- boş odaları silme ---------- */
 async function deleteRoom(c){
   const rd=await realDb.doc('rooms/'+c).get();
@@ -861,20 +874,17 @@ function addMine(c){
 }
 let sweeping=false;
 async function sweepRooms(){
-  if(sweeping||!realDb)return;
-  sweeping=true;
+  if(sweeping||!realDb||Date.now()-lastSweep<60000)return;
+  sweeping=true;lastSweep=Date.now();
   try{
-    let list=[];try{list=JSON.parse(ls.get('myrooms')||'[]')}catch(e){}
-    const keep=[];
-    for(const c of list){
-      if(c===code){keep.push(c);continue}
-      const rd=await realDb.doc('rooms/'+c).get();
-      if(!rd.exists)continue;
-      const ps=(await realDb.collection(`rooms/${c}/players`).get()).docs.map(d=>d.data());
-      const dead=!ps.length||ps.every(x=>Date.now()-Math.max(x.ping||0,x.t||0)>2*3600e3);
-      if(dead)await deleteRoom(c);else keep.push(c);
+    const rs=await realDb.collection('rooms').get();
+    for(const r of rs.docs){
+      const c=r.id,d=r.data();
+      if(c===code||Date.now()-(d.created||0)<10*60000)continue;
+      const ps=(await realDb.collection(`rooms/${c}/players`).get()).docs.map(x=>x.data());
+      const dead=!ps.length||ps.every(x=>Date.now()-(x.ping||x.t||0)>(x.ping?5*60000:6*3600e3));
+      if(dead)await deleteRoom(c);
     }
-    ls.set('myrooms',JSON.stringify(keep.slice(-20)));
   }catch(e){}
   sweeping=false;
 }

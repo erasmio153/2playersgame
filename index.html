@@ -132,6 +132,14 @@ label.btnlike{display:inline-block;padding:6px 12px;font-size:13px;border:1px so
 .msg{max-width:80%;padding:8px 12px;border-radius:14px;word-wrap:break-word;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--bd);align-self:flex-start}
 .msg.me{align-self:flex-end;background:var(--ac);color:#fff;border-color:var(--ac)}
 .msg small{display:block;opacity:.65;font-size:11px;margin-top:2px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:60}
+.mbox{background:var(--card);border-radius:16px;padding:18px;max-width:420px;width:100%;max-height:85vh;overflow:auto;box-shadow:var(--sh)}
+.sbp[data-pp]{cursor:pointer}
+.rcbtn{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));width:54px;height:54px;border-radius:50%;background:var(--ac);color:#fff;font-size:22px;display:none;align-items:center;justify-content:center;box-shadow:var(--sh);z-index:40;padding:0}
+.rcn{position:absolute;top:-4px;right:-4px;background:var(--bad);color:#fff;border-radius:10px;font-size:11px;padding:1px 6px}
+.rcpanel{position:fixed;right:16px;bottom:calc(82px + env(safe-area-inset-bottom,0px));width:min(92vw,360px);background:var(--card);border:1px solid var(--bd);border-radius:16px;box-shadow:var(--sh);z-index:40;overflow:hidden}
+.rch{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid var(--bd)}
+.rcpanel .msgs{height:min(40vh,300px);padding:8px}
 </style>
 </head>
 <body>
@@ -181,7 +189,7 @@ async function init(){
     if(!u){
       if(invUnsub){invUnsub();invUnsub=null}
       Object.values(invRoomUn).forEach(f=>{try{f()}catch(e){}});invRoomUn={};invRoomCnt={};
-      if(unreadUn){unreadUn();unreadUn=null}unreadMap={};chatClose();
+      if(unreadUn){unreadUn();unreadUn=null}unreadMap={};chatClose();if(reqUn){reqUn();reqUn=null}reqMap={};stopRC();
       me={id:null,name:''};profile=null;code=null;room=null;
       authScreen();return;
     }
@@ -197,24 +205,27 @@ async function init(){
     me.name=profile.name;
     subInvites();
     subUnread();
+    subRequests();
     lobby();
   });
 }
 function lobby(err){
   unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];code=null;room=null;players=[];moves=[];
   if(mvUnsub){try{mvUnsub()}catch(e){}mvUnsub=null}mvRound=undefined;bot=null;scoredLocal=-1;revealed=false;if(realDb){if(db&&db.hook)db.hook=null;db=realDb}
-  invWatch.forEach(u=>{try{u()}catch(e){}});invWatch=[];leaving=false;friendBusy={};chatClose();
+  invWatch.forEach(u=>{try{u()}catch(e){}});invWatch=[];leaving=false;friendBusy={};chatClose();stopRC();updRC();
   if(profile&&realDb)realDb.doc('users/'+me.id).update({inRoom:null}).catch(()=>{});invOpen=false;friendsCache=null;invSent={};pickG=false;hadMine=false;hadOpp=false;notice='';oppKey='';lastStale=false;
   sweepRooms();
-  $('#app').innerHTML=`<div class="appbar"><div class="brand">🎮 İki Kişilik Oyunlar</div><div class="nav"><button class="sm" id="pf">Profil</button><button class="sm" id="fr">Arkadaşlar${Object.keys(unreadMap).length?' <span class="dot"></span>':''}</button><button class="sm" id="lo">Çıkış</button></div></div>
+  $('#app').innerHTML=`<div class="appbar"><div class="brand">🎮 İki Kişilik Oyunlar</div><div class="nav"><button class="sm" id="pf">Profil</button><button class="sm" id="fr">Arkadaşlar${Object.keys(unreadMap).length+Object.keys(reqMap).length?' <span class="dot"></span>':''}</button><button class="sm" id="lo">Çıkış</button></div></div>
   <div class="hello">${avatar(me.name,'lg',profile.photo)}<div><b style="font-size:18px">Merhaba, ${esc(me.name)}</b><div class="mut">Bir oyun seç, oda kur ya da koda katıl.</div></div></div>
   <div id="inv">${invHTML()}</div>
   <div class="card"><h2>Oyun seç</h2>
     <div class="tiles">${Object.keys(GN).map((k,i)=>`<button class="tile ${i?'':'sel'}" data-gs="${k}"><span class="ti">${GI[k]}</span><b>${GN[k]}</b><small>${GD[k]}</small></button>`).join('')}</div>
     <input type="hidden" id="game" value="bs">
+    <div class="row2 modes" style="margin-bottom:10px"><button class="p" data-vs="0">🔒 Özel</button><button data-vs="1">🌍 Herkese açık</button></div><input type="hidden" id="vis" value="0">
     <div class="row2"><button class="p" id="mk">Oda oluştur</button><button id="bt">Bota karşı 🤖</button></div></div>
   <div class="card"><h2>Odaya gir</h2>
     <div class="row2"><input id="cd" maxlength="5" placeholder="Oda kodu" autocomplete="off" style="text-transform:uppercase;margin-bottom:0"><button class="p" id="jn" style="flex:0 0 auto">Katıl</button></div></div>
+  <div class="card"><h2>Oda bul</h2><p class="mut" style="margin-top:-6px">Herkese açık odalara katıl.</p><button id="fnd" style="width:100%">🔎 Açık odaları gör</button></div>
   <div class="err" id="er">${esc(err||'')}</div>`;
 }
 function setErr(t){const e=$('#er');if(e)e.textContent=t}
@@ -225,7 +236,7 @@ async function create(){
   try{
     for(let t=0;t<6;t++){
       const c=Array.from({length:5},()=>A[Math.floor(Math.random()*A.length)]).join('');
-      if(!(await db.doc('rooms/'+c).get()).exists){await db.doc('rooms/'+c).set({game,host:me.id,created:Date.now(),round:0,seed:Math.floor(Math.random()*2147483647),score:{},draws:0});addMine(c);return enter(c)}
+      if(!(await db.doc('rooms/'+c).get()).exists){await db.doc('rooms/'+c).set({game,host:me.id,created:Date.now(),round:0,seed:Math.floor(Math.random()*2147483647),score:{},draws:0,pub:($('#vis')?$('#vis').value==='1':false)});addMine(c);return enter(c)}
     }
   }catch(e){setErr('Oda kurulamadı. Yazma iznin olduğundan emin ol (Contributor/Editor).')}
 }
@@ -253,6 +264,7 @@ async function enter(c){
   }catch(e){setErr('Odaya girilemedi (yazma izni gerekli).');return}
   code=c;
   if(!bot&&profile)realDb.doc('users/'+me.id).update({inRoom:c}).catch(()=>{});
+  if(!bot)startRC();
   try{const v=ls.get(`bs_${c}_${me.id}`);ships=v?JSON.parse(v):Array(6).fill(null)}catch(e){ships=Array(6).fill(null)}
   secret=ls.get(`num_${c}_${me.id}`);gval='';wsec=ls.get(`who_${c}_${me.id}`)||'';wval='';
   unsubs=[
@@ -481,8 +493,9 @@ function render(){
   const opp=players.find(p=>p.id!==me.id),mine=players.find(p=>p.id===me.id);
   if(mine)hadMine=true;else if(hadMine&&!leaving){hadMine=false;lobby('Odadan çıkarıldın (bağlantın kopmuş görünüyordu).');return}
   if(opp){if(!hadOpp)invSent={};hadOpp=true;notice=''}else if(hadOpp){hadOpp=false;invSent={};resetMine(mine);notice='Rakip odadan ayrıldı, oda sıfırlandı. Yeni birini davet edebilir ya da kodu paylaşabilirsin.'}
+  updRC();
   const kp={};['sc','wsc'].forEach(i=>{const el=document.getElementById(i);if(el)kp[i]=[el.value,document.activeElement===el]});
-  let h=`<div class="top"><div class="rt"><span class="ti">${GI[room.game]||''}</span><div><b>${GN[room.game]||''}</b><div class="mut">Oda <span class="code">${esc(code)}</span> <button class="sm" id="cp">Kopyala</button></div></div></div><div>${bot||players.length>=2?'':'<button class="sm" id="iv">Davet et</button> '}<button class="sm" id="lv">Çık</button></div></div>`;
+  let h=`<div class="top"><div class="rt"><span class="ti">${GI[room.game]||''}</span><div><b>${GN[room.game]||''}</b><div class="mut">Oda <span class="code">${esc(code)}</span> <button class="sm" id="cp">Kopyala</button></div></div></div><div>${bot||room.host!==me.id?'':`<button class="sm" id="vt">${room.pub?'🌍 Herkese açık':'🔒 Özel'}</button> `}${bot||players.length>=2?'':'<button class="sm" id="iv">Davet et</button> '}<button class="sm" id="lv">Çık</button></div></div>`;
   h+=invPanel();
   h+=scoreHTML();
   if(!opp)h+=`<div class="ban wait">${notice?`<div style="margin-bottom:6px">${esc(notice)}</div>`:''}Rakip bekleniyor… Oda kodu: <span class="code">${esc(code)}</span></div>`;
@@ -590,6 +603,12 @@ document.addEventListener('click',async e=>{
   if(id==='pf')return profileScreen();
   if(id==='fr')return friendsScreen();
   if(id==='bk')return lobby();
+  if(id==='fnd')return findScreen();
+  if(id==='vt'){db.doc('rooms/'+code).update({pub:!room.pub}).catch(()=>{});return}
+  if(id==='mclose'){closeModal();return}
+  if(id==='rcbtn')return toggleRC();
+  if(id==='rcx')return toggleRC(false);
+  if(id==='rcs')return sendRC();
   if(id==='fbk')return friendsScreen();
   if(id==='cbk'){chatClose();return friendsScreen()}
   if(id==='csend')return sendChat();
@@ -598,9 +617,11 @@ document.addEventListener('click',async e=>{
   if(id==='iv'){invOpen=!invOpen;if(invOpen)(friendsCache?Promise.resolve():loadFriends()).then(refreshBusy);return render()}
   if(id==='sg'){pickG=!pickG;return render()}
   if(id==='pcp'){try{await navigator.clipboard.writeText(profile.code);t.textContent='Kopyalandı'}catch(x){}return}
+  const vs=t.closest&&t.closest('[data-vs]');
+  if(vs){$('#vis').value=vs.dataset.vs;document.querySelectorAll('[data-vs]').forEach(x=>x.classList.toggle('p',x===vs));return}
   const gs=t.closest&&t.closest('[data-gs]');
   if(gs){const k=gs.dataset.gs;$('#game').value=k;document.querySelectorAll('.tile').forEach(x=>x.classList.toggle('sel',x===gs));const b=$('#bt');if(b)b.style.display=['chess','mem','who'].includes(k)?'none':'';return}
-  const dd=t.closest&&t.closest('[data-jn],[data-di],[data-df],[data-iv],[data-ng],[data-fp],[data-ch]');
+  const dd=t.closest&&t.closest('[data-jn],[data-di],[data-df],[data-iv],[data-ng],[data-fp],[data-ch],[data-pp],[data-pj],[data-rq],[data-ra],[data-rr]');
   if(dd){
     const d=dd.dataset;
     if(d.jn){realDb.doc(`users/${me.id}/invites/${d.iid}`).delete().catch(()=>{});return joinRoom(d.jn)}
@@ -608,6 +629,11 @@ document.addEventListener('click',async e=>{
     if(d.df)return removeFriend(d.df);
     if(d.iv)return sendInvite(d.iv);
     if(d.ng)return changeGame(d.ng);
+    if(d.pp)return profileModal(d.pp);
+    if(d.pj)return joinRoom(d.pj);
+    if(d.rq){try{await sendRequest(d.rq)}catch(x){}return profileModal(d.rq)}
+    if(d.ra){await acceptRequest(d.ra);if(document.getElementById('modal'))profileModal(d.ra);return}
+    if(d.rr)return rejectRequest(d.rr);
     if(d.fp)return friendProfile(d.fp);
     if(d.ch)return chatScreen(d.ch);
   }
@@ -800,7 +826,7 @@ const firstId=()=>(room.round||0)%2===0?room.host:other(room.host);
 function scoreHTML(){
   if(players.length<2)return'';
   const sc=room.score||{},[a,b]=players;
-  return`<div class="sb"><div class="sbp">${avatar(a.name,'',a.photo)}<span class="nm">${esc(a.name)}${a.id===me.id?' (sen)':''}</span></div><div class="sbn">${sc[a.id]||0} – ${sc[b.id]||0}</div><div class="sbp r"><span class="nm">${esc(b.name)}${b.id===me.id?' (sen)':''}</span>${avatar(b.name,'',b.photo)}</div></div>${room.draws?`<p class="mut" style="text-align:center;margin:-6px 0 10px">Berabere: ${room.draws}</p>`:''}`;
+  return`<div class="sb"><div class="sbp" data-pp="${esc(a.id)}">${avatar(a.name,'',a.photo)}<span class="nm">${esc(a.name)}${a.id===me.id?' (sen)':''}</span></div><div class="sbn">${sc[a.id]||0} – ${sc[b.id]||0}</div><div class="sbp r" data-pp="${esc(b.id)}"><span class="nm">${esc(b.name)}${b.id===me.id?' (sen)':''}</span>${avatar(b.name,'',b.photo)}</div></div>${room.draws?`<p class="mut" style="text-align:center;margin:-6px 0 10px">Berabere: ${room.draws}</p>`:''}`;
 }
 async function checkScore(){
   const r=room.round||0;
@@ -900,7 +926,7 @@ setInterval(()=>{
 async function deleteRoom(c){
   const rd=await realDb.doc('rooms/'+c).get();
   const rounds=rd.exists?(rd.data().round||0):0;
-  const cols=['moves','players'];
+  const cols=['moves','players','chat'];
   for(let r=0;r<=rounds;r++)cols.push('m'+r);
   for(const col of cols){
     const sn=await realDb.collection(`rooms/${c}/${col}`).get();
@@ -1045,9 +1071,8 @@ async function addFriend(){
     const s=await realDb.collection('users').whereEq('code',c);
     if(!s.docs.length){setErr('Bu kodla kullanıcı bulunamadı.');return}
     const f=s.docs[0],fd=f.data();
-    await realDb.doc(`users/${me.id}/friends/${f.id}`).set({name:fd.name});
-    await realDb.doc(`users/${f.id}/friends/${me.id}`).set({name:me.name});
-    friendsScreen('Eklendi: '+fd.name);
+    const st=await sendRequest(f.id);
+    friendsScreen(st==='friend'?'Zaten arkadaşsınız.':st==='accepted'?'Arkadaş eklendi: '+fd.name:'İstek gönderildi: '+fd.name);
   }catch(e){setErr('Eklenemedi ('+(e.code||e.message)+')')}
 }
 async function removeFriend(fid){
@@ -1110,11 +1135,6 @@ function subUnread(){
     updBadges();
   },()=>{});
 }
-function updBadges(){
-  const n=Object.keys(unreadMap).length,b=document.getElementById('fr');
-  if(b)b.innerHTML='Arkadaşlar'+(n?' <span class="dot"></span>':'');
-  document.querySelectorAll('[data-dotfor]').forEach(el=>{el.style.display=unreadMap[el.dataset.dotfor]?'inline-block':'none'});
-}
 async function photoFromFile(file){
   const img=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=rej;i.src=u});
   const S=128,c=document.createElement('canvas');c.width=S;c.height=S;
@@ -1155,6 +1175,7 @@ async function friendsScreen(msg){
   await Promise.all(fl.map(async f=>{try{us[f.id]=(await realDb.doc('users/'+f.id).get()).data()||{}}catch(e){us[f.id]={}}}));
   $('#app').innerHTML=`<div class="appbar"><div class="brand">Arkadaşlar</div><button class="sm" id="bk">← Geri</button></div>
   <div class="card"><h2>Arkadaş kodun</h2><span class="code">${esc(profile.code)}</span> <button class="sm" id="pcp">Kopyala</button><p class="mut" style="margin:8px 0 0">Bu kodu arkadaşına ver, o da seni ekleyebilsin.</p></div>
+  <div id="reqbox">${reqHTML()}</div>
   <div class="card"><h2>Arkadaş ekle</h2><div class="row2"><input id="fc" maxlength="6" placeholder="Arkadaşının kodu" autocomplete="off" style="text-transform:uppercase;margin-bottom:0"><button class="p" id="af" style="flex:0 0 auto">Ekle</button></div><div class="err" id="er">${esc(msg||'')}</div></div>
   <div class="card"><h2>Arkadaş listesi (${fl.length})</h2>${fl.length?fl.map(f=>{const u=us[f.id]||{},nm=u.name||f.name;return`<div class="frow"><div class="fmain" data-fp="${esc(f.id)}">${avatar(nm,'',u.photo)}<span class="n">${esc(nm)}</span></div><button class="sm" data-ch="${esc(f.id)}" style="flex:0 0 auto">Sohbet<span class="dot" data-dotfor="${esc(f.id)}" style="display:${unreadMap[f.id]?'inline-block':'none'}"></span></button><button class="sm" data-df="${esc(f.id)}" style="flex:0 0 auto">Çıkar</button></div>`}).join(''):'<p class="mut" style="margin:0">Henüz arkadaşın yok.</p>'}</div>`;
 }
@@ -1165,12 +1186,19 @@ async function chatScreen(fid){
   if(chatFid!==fid)return;
   $('#app').innerHTML=`<div class="appbar"><div class="rt">${avatar(name,'',photo)}<b>${esc(name)}</b></div><button class="sm" id="cbk">← Geri</button></div>
   <div class="card"><div class="msgs" id="msgs"><div class="spin"></div></div>
+  <p class="mut" style="margin:8px 0 0;font-size:12px">Karşı tarafın gördüğü mesajlar 24 saat sonra silinir.</p>
   <div class="row2" style="margin-top:10px"><input id="ci" maxlength="300" placeholder="Mesaj yaz…" autocomplete="off" style="margin-bottom:0"><button class="p" id="csend" style="flex:0 0 auto">Gönder</button></div><div class="err" id="er"></div></div>`;
   realDb.doc(`users/${me.id}/unread/${fid}`).delete().catch(()=>{});
   chatUn=realDb.collection(`chats/${pairId(fid)}/messages`).lastN(60,s=>{
-    const ms=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.t||0)-(b.t||0));
+    const all=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.t||0)-(b.t||0)),nowT=Date.now(),ms=[];
+    for(const m of all){
+      const mp=`chats/${pairId(fid)}/messages/${m.id}`;
+      if(m.seenAt&&nowT-m.seenAt>86400000){realDb.doc(mp).delete().catch(()=>{});continue}
+      if(m.from!==me.id&&!m.seenAt)realDb.doc(mp).update({seenAt:nowT}).catch(()=>{});
+      ms.push(m);
+    }
     const el=document.getElementById('msgs');if(!el)return;
-    el.innerHTML=ms.length?ms.map(m=>`<div class="msg ${m.from===me.id?'me':''}">${esc(m.text)}<small>${fmtTime(m.t)}</small></div>`).join(''):'<p class="mut" style="text-align:center;margin:20px 0">Henüz mesaj yok. İlk mesajı sen yaz 👋</p>';
+    el.innerHTML=ms.length?ms.map(m=>`<div class="msg ${m.from===me.id?'me':''}">${esc(m.text)}<small>${fmtTime(m.t)}${m.from===me.id&&m.seenAt?' · ✓ Görüldü':''}</small></div>`).join(''):'<p class="mut" style="text-align:center;margin:20px 0">Henüz mesaj yok. İlk mesajı sen yaz 👋</p>';
     el.scrollTop=el.scrollHeight;
     realDb.doc(`users/${me.id}/unread/${fid}`).delete().catch(()=>{});
   },()=>{setErr('Sohbet açılamadı. Firestore kurallarına sohbet kuralını eklediğinden emin ol.')});
@@ -1202,6 +1230,138 @@ document.addEventListener('change',async e=>{
   }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ci')sendChat()});
+/* ---------- herkese açık odalar, arkadaşlık istekleri, oda sohbeti ---------- */
+let reqMap={},reqUn=null,reqSent={},rcUn=null,rcMsgs=[],rcSeen=0,rcOpen=false;
+function subRequests(){
+  if(reqUn)reqUn();
+  reqUn=realDb.collection(`users/${me.id}/requests`).onSnapshot(s=>{
+    reqMap={};s.docs.forEach(d=>{reqMap[d.id]=d.data()});
+    updBadges();
+    const r=document.getElementById('reqbox');if(r)r.innerHTML=reqHTML();
+  },()=>{});
+}
+function reqHTML(){
+  const ids=Object.keys(reqMap);
+  if(!ids.length)return'';
+  return`<div class="card"><h2>Gelen istekler (${ids.length})</h2>${ids.map(id=>{const r=reqMap[id];return`<div class="frow"><div class="fmain" data-pp="${esc(id)}">${avatar(r.name,'',r.photo)}<span class="n">${esc(r.name)}</span></div><button class="sm p" data-ra="${esc(id)}" style="flex:0 0 auto">Kabul</button><button class="sm" data-rr="${esc(id)}" style="flex:0 0 auto">Reddet</button></div>`}).join('')}</div>`;
+}
+function updBadges(){
+  const n=Object.keys(unreadMap).length+Object.keys(reqMap).length,b=document.getElementById('fr');
+  if(b)b.innerHTML='Arkadaşlar'+(n?' <span class="dot"></span>':'');
+  document.querySelectorAll('[data-dotfor]').forEach(el=>{el.style.display=unreadMap[el.dataset.dotfor]?'inline-block':'none'});
+}
+async function sendRequest(fid){
+  if(fid===me.id)return'self';
+  if(reqMap[fid]){await acceptRequest(fid);return'accepted'}
+  const f=await realDb.doc(`users/${me.id}/friends/${fid}`).get();
+  if(f.exists)return'friend';
+  await realDb.doc(`users/${fid}/requests/${me.id}`).set({name:me.name,photo:profile.photo||'',fromId:me.id,t:Date.now()});
+  reqSent[fid]=true;
+  return'sent';
+}
+async function acceptRequest(fid){
+  const r=reqMap[fid];if(!r)return;
+  try{
+    await realDb.doc(`users/${me.id}/friends/${fid}`).set({name:r.name});
+    await realDb.doc(`users/${fid}/friends/${me.id}`).set({name:me.name});
+    await realDb.doc(`users/${me.id}/requests/${fid}`).delete();
+  }catch(e){}
+  if(document.getElementById('reqbox'))friendsScreen();
+}
+async function rejectRequest(fid){try{await realDb.doc(`users/${me.id}/requests/${fid}`).delete()}catch(e){}}
+function closeModal(){const m=document.getElementById('modal');if(m)m.remove()}
+async function profileModal(uid){
+  if(!uid||uid==='bot')return;
+  closeModal();
+  const m=document.createElement('div');
+  m.id='modal';m.className='modal';
+  m.innerHTML='<div class="mbox"><div class="spin"></div></div>';
+  m.addEventListener('click',e=>{if(e.target===m)closeModal()});
+  document.body.appendChild(m);
+  let u={},isF=false;
+  try{u=(await realDb.doc('users/'+uid).get()).data()||{}}catch(e){}
+  try{isF=(await realDb.doc(`users/${me.id}/friends/${uid}`).get()).exists}catch(e){}
+  const pub=u.pub||{tot:{},by:{}},t=pub.tot||{};
+  const rows=Object.keys(GN).filter(k=>(pub.by||{})[k]).map(k=>srow(k,pub.by[k])).join('')||'<p class="mut" style="margin:8px 0 0">Henüz oyun yok.</p>';
+  const act=uid===me.id?'':isF?'<div class="ban" style="text-align:center">✓ Arkadaşsınız</div>':reqMap[uid]?`<button class="p" data-ra="${esc(uid)}" style="width:100%">İsteği kabul et</button>`:reqSent[uid]?'<div class="ban" style="text-align:center">İstek gönderildi ✓</div>':`<button class="p" data-rq="${esc(uid)}" style="width:100%">➕ Arkadaşlık isteği gönder</button>`;
+  const box=m.firstChild;
+  box.innerHTML=`<div class="hello">${avatar(u.name||'?','lg',u.photo)}<div><b style="font-size:18px">${esc(u.name||'Oyuncu')}</b></div></div>${act}
+  <div class="st3"><div class="st g"><b>${t.w||0}</b><span>Galibiyet</span></div><div class="st l"><b>${t.l||0}</b><span>Mağlubiyet</span></div><div class="st d"><b>${t.d||0}</b><span>Beraberlik</span></div></div>
+  <div style="margin-top:10px">${rows}</div><button id="mclose" style="width:100%;margin-top:12px">Kapat</button>`;
+}
+async function findScreen(){
+  chatClose();
+  $('#app').innerHTML=`<div class="appbar"><div class="brand">Oda bul</div><div class="nav"><button class="sm" id="fnd">↻ Yenile</button><button class="sm" id="bk">← Geri</button></div></div><div id="rl"><div class="spin"></div></div>`;
+  let list=[],err='';
+  try{
+    const rs=await realDb.collection('rooms').whereEq('pub',true);
+    const items=await Promise.all(rs.docs.slice(0,30).map(async d=>{
+      const ps=(await realDb.collection(`rooms/${d.id}/players`).get()).docs.map(x=>({id:x.id,...x.data()}));
+      return{code:d.id,r:d.data(),ps};
+    }));
+    list=items.filter(x=>x.ps.length===1&&x.ps[0].id!==me.id&&Date.now()-(x.ps[0].ping||x.ps[0].t||0)<2*60000);
+  }catch(e){err='Odalar yüklenemedi ('+(e.code||e.message)+')'}
+  const el=document.getElementById('rl');if(!el)return;
+  el.innerHTML=err?`<div class="err">${esc(err)}</div>`:(list.length?list.map(x=>{const h=x.ps[0];return`<div class="card"><div class="frow" style="border:0;padding:0"><div class="fmain" data-pp="${esc(h.id)}">${avatar(h.name,'',h.photo)}<div><b>${esc(h.name)}</b><div class="mut">${GI[x.r.game]||''} ${esc(GN[x.r.game]||'')}</div></div></div><button class="sm p" data-pj="${esc(x.code)}" style="flex:0 0 auto">Katıl</button></div></div>`}).join(''):'<div class="card"><p class="mut" style="margin:0">Şu an katılabileceğin herkese açık oda yok. Kendin <b>herkese açık</b> bir oda kurabilirsin.</p></div>');
+}
+/* oda sohbeti (yüzen düğme + panel) */
+function ensureRC(){
+  if(document.getElementById('rcbtn'))return;
+  const b=document.createElement('button');
+  b.id='rcbtn';b.className='rcbtn';b.innerHTML='💬';
+  document.body.appendChild(b);
+  const p=document.createElement('div');
+  p.id='rcpanel';p.className='rcpanel';p.style.display='none';
+  p.innerHTML='<div class="rch"><b>Oda sohbeti</b><button class="sm" id="rcx">✕</button></div><div class="msgs" id="rcmsgs"></div><div class="row2" style="padding:8px"><input id="rci" maxlength="200" placeholder="Mesaj yaz…" autocomplete="off" style="margin:0"><button class="p" id="rcs" style="flex:0 0 auto">Gönder</button></div>';
+  document.body.appendChild(p);
+}
+function updRC(){
+  ensureRC();
+  const show=!!code&&!bot&&!!room;
+  document.getElementById('rcbtn').style.display=show?'flex':'none';
+  if(!show){document.getElementById('rcpanel').style.display='none';rcOpen=false}
+}
+function updRCBadge(){
+  const n=rcOpen?0:rcMsgs.filter(m=>m.from!==me.id&&(m.t||0)>rcSeen).length;
+  const b=document.getElementById('rcbtn');
+  if(b)b.innerHTML='💬'+(n?`<span class="rcn">${n>9?'9+':n}</span>`:'');
+}
+function drawRC(){
+  const el=document.getElementById('rcmsgs');
+  if(rcOpen&&el){
+    el.innerHTML=rcMsgs.length?rcMsgs.map(m=>`<div class="msg ${m.from===me.id?'me':''}">${m.from===me.id?'':`<b style="font-size:12px">${esc(m.name||'')}</b><br>`}${esc(m.text)}<small>${fmtTime(m.t)}</small></div>`).join(''):'<p class="mut" style="text-align:center;margin:20px 0">Henüz mesaj yok.</p>';
+    el.scrollTop=el.scrollHeight;rcSeen=Date.now();
+  }
+  updRCBadge();
+}
+function startRC(){
+  stopRC();
+  rcSeen=Date.now();
+  rcUn=realDb.collection(`rooms/${code}/chat`).lastN(50,s=>{
+    rcMsgs=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.t||0)-(b.t||0));
+    drawRC();
+  },()=>{});
+}
+function stopRC(){
+  if(rcUn){try{rcUn()}catch(e){}rcUn=null}
+  rcMsgs=[];rcOpen=false;
+  const p=document.getElementById('rcpanel');if(p)p.style.display='none';
+  updRCBadge();
+}
+function toggleRC(open){
+  rcOpen=open===undefined?!rcOpen:open;
+  const p=document.getElementById('rcpanel');if(p)p.style.display=rcOpen?'block':'none';
+  if(rcOpen){rcSeen=Date.now();drawRC();const i=document.getElementById('rci');if(i)i.focus()}
+  updRCBadge();
+}
+async function sendRC(){
+  const el=document.getElementById('rci'),text=el?el.value.trim():'';
+  if(!text||!code)return;
+  el.value='';
+  const t=Date.now();
+  try{await realDb.doc(`rooms/${code}/chat/${t}_${Math.random().toString(36).slice(2,8)}`).set({from:me.id,name:me.name,text,t})}catch(e){}
+}
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='rci')sendRC()});
 document.addEventListener('change',e=>{if(e.target.id==='game'){const b=$('#bt');if(b)b.style.display=['chess','mem','who'].includes(e.target.value)?'none':''}});
 /* ---------- Taş Kağıt Makas / Eşleştirme / Ben Kimim ---------- */
 const EMO=['🍎','🍌','🍇','🍉','🍓','🍒','🍑','🍍','🥝','🍋','🥥','🥑','🍔','🍕','🌭','🍟','🍩','🍪','🎂','🍫','🚗','🚀','🚲','⚽','🏀','🎸','🎲','🎯','🐶','🐱','🐼','🦊'];

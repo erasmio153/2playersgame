@@ -123,6 +123,15 @@ button.sm{padding:6px 12px;font-size:13px;border-radius:10px}
 .err{min-height:0;margin-top:6px}
 .chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut);margin:2px 0 12px;cursor:pointer}
 .chk input{width:18px;height:18px;margin:0;padding:0}
+.av{overflow:hidden}.av img{width:100%;height:100%;object-fit:cover}
+label.btnlike{display:inline-block;padding:6px 12px;font-size:13px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);cursor:pointer;font-weight:600}
+.fmain{display:flex;align-items:center;gap:10px;flex:1;cursor:pointer;min-width:0}
+.fmain .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);margin-left:6px;vertical-align:middle}
+.msgs{display:flex;flex-direction:column;gap:6px;height:min(55vh,420px);overflow-y:auto;padding:4px}
+.msg{max-width:80%;padding:8px 12px;border-radius:14px;word-wrap:break-word;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--bd);align-self:flex-start}
+.msg.me{align-self:flex-end;background:var(--ac);color:#fff;border-color:var(--ac)}
+.msg small{display:block;opacity:.65;font-size:11px;margin-top:2px}
 </style>
 </head>
 <body>
@@ -130,7 +139,7 @@ button.sm{padding:6px 12px;font-size:13px;border-radius:10px}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc as fsDoc, collection as fsCol, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, onSnapshot as fsOnSnap } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc as fsDoc, collection as fsCol, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, limit, onSnapshot as fsOnSnap } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAh4NDUDe8BMBSPz2U0yWE5lWIP9vtSiuk",
@@ -155,6 +164,7 @@ const fbAdapter = {
   collection: c => ({
     get: () => getDocs(fsCol(fs, c)),
     whereEq: (f, v) => getDocs(query(fsCol(fs, c), where(f, '==', v))),
+    lastN: (n, f, e) => fsOnSnap(query(fsCol(fs, c), orderBy('t', 'desc'), limit(n)), f, e),
     onSnapshot: (f, e) => fsOnSnap(fsCol(fs, c), f, e)
   })
 };
@@ -170,6 +180,8 @@ async function init(){
   onAuthStateChanged(auth,async u=>{
     if(!u){
       if(invUnsub){invUnsub();invUnsub=null}
+      Object.values(invRoomUn).forEach(f=>{try{f()}catch(e){}});invRoomUn={};invRoomCnt={};
+      if(unreadUn){unreadUn();unreadUn=null}unreadMap={};chatClose();
       me={id:null,name:''};profile=null;code=null;room=null;
       authScreen();return;
     }
@@ -184,16 +196,18 @@ async function init(){
     }catch(e){authScreen('Profil yüklenemedi ('+(e.code||e.message)+'). Firestore kurallarını kontrol et.');return}
     me.name=profile.name;
     subInvites();
+    subUnread();
     lobby();
   });
 }
 function lobby(err){
   unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];code=null;room=null;players=[];moves=[];
   if(mvUnsub){try{mvUnsub()}catch(e){}mvUnsub=null}mvRound=undefined;bot=null;scoredLocal=-1;revealed=false;if(realDb){if(db&&db.hook)db.hook=null;db=realDb}
-  invWatch.forEach(u=>{try{u()}catch(e){}});invWatch=[];leaving=false;invOpen=false;friendsCache=null;invSent={};pickG=false;hadMine=false;hadOpp=false;notice='';oppKey='';lastStale=false;
+  invWatch.forEach(u=>{try{u()}catch(e){}});invWatch=[];leaving=false;friendBusy={};chatClose();
+  if(profile&&realDb)realDb.doc('users/'+me.id).update({inRoom:null}).catch(()=>{});invOpen=false;friendsCache=null;invSent={};pickG=false;hadMine=false;hadOpp=false;notice='';oppKey='';lastStale=false;
   sweepRooms();
-  $('#app').innerHTML=`<div class="appbar"><div class="brand">🎮 İki Kişilik Oyunlar</div><div class="nav"><button class="sm" id="pf">Profil</button><button class="sm" id="fr">Arkadaşlar</button><button class="sm" id="lo">Çıkış</button></div></div>
-  <div class="hello">${avatar(me.name,'lg')}<div><b style="font-size:18px">Merhaba, ${esc(me.name)}</b><div class="mut">Bir oyun seç, oda kur ya da koda katıl.</div></div></div>
+  $('#app').innerHTML=`<div class="appbar"><div class="brand">🎮 İki Kişilik Oyunlar</div><div class="nav"><button class="sm" id="pf">Profil</button><button class="sm" id="fr">Arkadaşlar${Object.keys(unreadMap).length?' <span class="dot"></span>':''}</button><button class="sm" id="lo">Çıkış</button></div></div>
+  <div class="hello">${avatar(me.name,'lg',profile.photo)}<div><b style="font-size:18px">Merhaba, ${esc(me.name)}</b><div class="mut">Bir oyun seç, oda kur ya da koda katıl.</div></div></div>
   <div id="inv">${invHTML()}</div>
   <div class="card"><h2>Oyun seç</h2>
     <div class="tiles">${Object.keys(GN).map((k,i)=>`<button class="tile ${i?'':'sel'}" data-gs="${k}"><span class="ti">${GI[k]}</span><b>${GN[k]}</b><small>${GD[k]}</small></button>`).join('')}</div>
@@ -234,10 +248,11 @@ async function enter(c){
       const ps=await db.collection(`rooms/${c}/players`).get();
       const rd=(await db.doc('rooms/'+c).get()).data()||{};
       if(ps.size===0&&rd.host!==me.id)await db.doc('rooms/'+c).update({host:me.id,round:(rd.round||0)+1,score:{},draws:0});
-      await ref.set({name:me.name,ready:false,t:Date.now(),ping:Date.now()});
+      await ref.set({name:me.name,ready:false,t:Date.now(),ping:Date.now(),photo:(profile&&profile.photo)||''});
     }
   }catch(e){setErr('Odaya girilemedi (yazma izni gerekli).');return}
   code=c;
+  if(!bot&&profile)realDb.doc('users/'+me.id).update({inRoom:c}).catch(()=>{});
   try{const v=ls.get(`bs_${c}_${me.id}`);ships=v?JSON.parse(v):Array(6).fill(null)}catch(e){ships=Array(6).fill(null)}
   secret=ls.get(`num_${c}_${me.id}`);gval='';wsec=ls.get(`who_${c}_${me.id}`)||'';wval='';
   unsubs=[
@@ -467,7 +482,7 @@ function render(){
   if(mine)hadMine=true;else if(hadMine&&!leaving){hadMine=false;lobby('Odadan çıkarıldın (bağlantın kopmuş görünüyordu).');return}
   if(opp){if(!hadOpp)invSent={};hadOpp=true;notice=''}else if(hadOpp){hadOpp=false;invSent={};resetMine(mine);notice='Rakip odadan ayrıldı, oda sıfırlandı. Yeni birini davet edebilir ya da kodu paylaşabilirsin.'}
   const kp={};['sc','wsc'].forEach(i=>{const el=document.getElementById(i);if(el)kp[i]=[el.value,document.activeElement===el]});
-  let h=`<div class="top"><div class="rt"><span class="ti">${GI[room.game]||''}</span><div><b>${GN[room.game]||''}</b><div class="mut">Oda <span class="code">${esc(code)}</span> <button class="sm" id="cp">Kopyala</button></div></div></div><div>${bot?'':'<button class="sm" id="iv">Davet et</button> '}<button class="sm" id="lv">Çık</button></div></div>`;
+  let h=`<div class="top"><div class="rt"><span class="ti">${GI[room.game]||''}</span><div><b>${GN[room.game]||''}</b><div class="mut">Oda <span class="code">${esc(code)}</span> <button class="sm" id="cp">Kopyala</button></div></div></div><div>${bot||players.length>=2?'':'<button class="sm" id="iv">Davet et</button> '}<button class="sm" id="lv">Çık</button></div></div>`;
   h+=invPanel();
   h+=scoreHTML();
   if(!opp)h+=`<div class="ban wait">${notice?`<div style="margin-bottom:6px">${esc(notice)}</div>`:''}Rakip bekleniyor… Oda kodu: <span class="code">${esc(code)}</span></div>`;
@@ -575,13 +590,17 @@ document.addEventListener('click',async e=>{
   if(id==='pf')return profileScreen();
   if(id==='fr')return friendsScreen();
   if(id==='bk')return lobby();
+  if(id==='fbk')return friendsScreen();
+  if(id==='cbk'){chatClose();return friendsScreen()}
+  if(id==='csend')return sendChat();
+  if(id==='prm'){profile.photo='';try{await realDb.doc('users/'+me.id).update({photo:''})}catch(x){}return profileScreen()}
   if(id==='af')return addFriend();
-  if(id==='iv'){invOpen=!invOpen;if(invOpen&&!friendsCache)loadFriends().then(render);return render()}
+  if(id==='iv'){invOpen=!invOpen;if(invOpen)(friendsCache?Promise.resolve():loadFriends()).then(refreshBusy);return render()}
   if(id==='sg'){pickG=!pickG;return render()}
   if(id==='pcp'){try{await navigator.clipboard.writeText(profile.code);t.textContent='Kopyalandı'}catch(x){}return}
   const gs=t.closest&&t.closest('[data-gs]');
   if(gs){const k=gs.dataset.gs;$('#game').value=k;document.querySelectorAll('.tile').forEach(x=>x.classList.toggle('sel',x===gs));const b=$('#bt');if(b)b.style.display=['chess','mem','who'].includes(k)?'none':'';return}
-  const dd=t.closest&&t.closest('[data-jn],[data-di],[data-df],[data-iv],[data-ng]');
+  const dd=t.closest&&t.closest('[data-jn],[data-di],[data-df],[data-iv],[data-ng],[data-fp],[data-ch]');
   if(dd){
     const d=dd.dataset;
     if(d.jn){realDb.doc(`users/${me.id}/invites/${d.iid}`).delete().catch(()=>{});return joinRoom(d.jn)}
@@ -589,6 +608,8 @@ document.addEventListener('click',async e=>{
     if(d.df)return removeFriend(d.df);
     if(d.iv)return sendInvite(d.iv);
     if(d.ng)return changeGame(d.ng);
+    if(d.fp)return friendProfile(d.fp);
+    if(d.ch)return chatScreen(d.ch);
   }
   if(id==='bt')return playBot();
   if(id==='cr'){try{await db.doc(`rooms/${code}/players/${me.id}`).update({ready:true,mode:cm,rem:cm==='odds'?crem:[]})}catch(x){}return}
@@ -779,7 +800,7 @@ const firstId=()=>(room.round||0)%2===0?room.host:other(room.host);
 function scoreHTML(){
   if(players.length<2)return'';
   const sc=room.score||{},[a,b]=players;
-  return`<div class="sb"><div class="sbp">${avatar(a.name)}<span class="nm">${esc(a.name)}${a.id===me.id?' (sen)':''}</span></div><div class="sbn">${sc[a.id]||0} – ${sc[b.id]||0}</div><div class="sbp r"><span class="nm">${esc(b.name)}${b.id===me.id?' (sen)':''}</span>${avatar(b.name)}</div></div>${room.draws?`<p class="mut" style="text-align:center;margin:-6px 0 10px">Berabere: ${room.draws}</p>`:''}`;
+  return`<div class="sb"><div class="sbp">${avatar(a.name,'',a.photo)}<span class="nm">${esc(a.name)}${a.id===me.id?' (sen)':''}</span></div><div class="sbn">${sc[a.id]||0} – ${sc[b.id]||0}</div><div class="sbp r"><span class="nm">${esc(b.name)}${b.id===me.id?' (sen)':''}</span>${avatar(b.name,'',b.photo)}</div></div>${room.draws?`<p class="mut" style="text-align:center;margin:-6px 0 10px">Berabere: ${room.draws}</p>`:''}`;
 }
 async function checkScore(){
   const r=room.round||0;
@@ -816,7 +837,7 @@ function numOverP(mv,first){
 /* ---------- arayüz yardımcıları, oda sıfırlama ---------- */
 const GI={bs:'🚢',num:'🔢',chess:'♞',rps:'✌️',mem:'🧩',who:'🕵️'};
 const GD={bs:'Rakibin gemilerini batır',num:'4 haneli sayıyı bul',chess:'Tam, eksik taşla ya da körlemesine',rps:'İlk 3 puanı alan kazanır',mem:'Emoji çiftlerini eşleştir',who:'Evet/hayır sorularıyla tahmin et'};
-const avatar=(n,c='')=>{n=String(n||'?').trim();let h=0;for(const ch of n)h=(h*31+ch.charCodeAt(0))%360;const f=(Array.from(n)[0]||'?').toUpperCase();return`<span class="av ${c}" style="background:hsl(${h} 55% 42%)">${esc(f)}</span>`};
+const avatar=(n,c='',photo='')=>{n=String(n||'?').trim();if(photo&&String(photo).startsWith('data:image/'))return`<span class="av ${c}"><img src="${esc(photo)}" alt=""></span>`;let h=0;for(const ch of n)h=(h*31+ch.charCodeAt(0))%360;const f=(Array.from(n)[0]||'?').toUpperCase();return`<span class="av ${c}" style="background:hsl(${h} 55% 42%)">${esc(f)}</span>`};
 let invWatch=[],hadMine=false,hadOpp=false,notice='',oppKey='',oppAt=0,lastStale=false;
 function oppIdle(o){
   if(!o||o.ping===undefined)return 0;
@@ -835,11 +856,17 @@ function resetMine(mine){
   if(mine&&mine.ready)db.doc(`rooms/${code}/players/${me.id}`).update({ready:false,rm:false,rv:null}).catch(()=>{});
 }
 async function dropPlayer(pid){
-  const c=code,rm=room,rest=players.filter(p=>p.id!==pid);
+  const c=code,rm=room;
+  const left=async()=>(await db.collection(`rooms/${c}/players`).get()).docs.map(d=>d.id).filter(id=>id!==pid);
   await db.doc(`rooms/${c}/players/${pid}`).delete();
+  let rest=await left();
   if(!rest.length){await deleteRoom(c);return}
-  await db.doc('rooms/'+c).update({host:rest[0].id,round:(rm.round||0)+1,score:{},draws:0,seed:Math.floor(Math.random()*2147483647)});
-  await db.doc(`rooms/${c}/players/${rest[0].id}`).update({ready:false,rm:false,rv:null});
+  try{
+    await db.doc('rooms/'+c).update({host:rest[0],round:(rm.round||0)+1,score:{},draws:0,seed:Math.floor(Math.random()*2147483647)});
+    await db.doc(`rooms/${c}/players/${rest[0]}`).update({ready:false,rm:false,rv:null});
+  }catch(e){/* diğer oyuncu da aynı anda çıkmış olabilir; aşağıda tekrar bakılır */}
+  rest=await left();
+  if(!rest.length)await deleteRoom(c);
 }
 async function leaveRoom(){
   const c=code,o=players.find(p=>p.id!==me.id);
@@ -930,15 +957,47 @@ async function doAuth(){
     else await signInWithEmailAndPassword(auth,e,p);
   }catch(x){setErr(AERR[x.code]||('Hata: '+(x.code||x.message)))}
 }
+let invRoomUn={},invRoomCnt={},friendBusy={};
+async function checkBusy(fid){
+  try{
+    const u=(await realDb.doc(`users/${fid}`).get()).data()||{};
+    if(!u.inRoom)return false;
+    const ps=(await realDb.collection(`rooms/${u.inRoom}/players`).get()).docs;
+    if(ps.length<2)return false;
+    const m=ps.find(d=>d.id===fid);
+    if(!m)return false;
+    const d=m.data();
+    return Date.now()-(d.ping||d.t||0)<2*60000;
+  }catch(e){return false}
+}
+async function refreshBusy(){
+  if(!friendsCache)return;
+  await Promise.all(friendsCache.map(async f=>{friendBusy[f.id]=await checkBusy(f.id)}));
+  render();
+}
 function subInvites(){
   if(invUnsub)invUnsub();
   invUnsub=realDb.collection(`users/${me.id}/invites`).onSnapshot(s=>{
     invites=s.docs.map(d=>({id:d.id,...d.data()}));
+    watchInviteRooms();
     const el=$('#inv');if(el)el.innerHTML=invHTML();
   },()=>{});
 }
+function watchInviteRooms(){
+  const rooms=new Set(invites.map(i=>i.room));
+  for(const r of Object.keys(invRoomUn)){if(!rooms.has(r)){invRoomUn[r]();delete invRoomUn[r];delete invRoomCnt[r]}}
+  for(const r of rooms){
+    if(invRoomUn[r])continue;
+    invRoomUn[r]=realDb.collection(`rooms/${r}/players`).onSnapshot(sn=>{
+      invRoomCnt[r]=sn.size;
+      const full=sn.size>=2&&!sn.docs.some(d=>d.id===me.id);
+      if(full||sn.size===0)invites.filter(i=>i.room===r).forEach(i=>realDb.doc(`users/${me.id}/invites/${i.id}`).delete().catch(()=>{}));
+      const el=$('#inv');if(el)el.innerHTML=invHTML();
+    },()=>{});
+  }
+}
 function invHTML(){
-  return invites.filter(i=>i.t>Date.now()-2*3600e3).map(i=>`<div class="card"><b>${esc(i.from)}</b> seni <b>${esc(GN[i.game]||'')}</b> odasına çağırıyor (${esc(i.room)})<div class="row2" style="margin-top:8px"><button class="p" data-jn="${esc(i.room)}" data-iid="${esc(i.id)}">Katıl</button><button data-di="${esc(i.id)}">Reddet</button></div></div>`).join('');
+  return invites.filter(i=>i.t>Date.now()-2*3600e3&&invRoomCnt[i.room]!==0&&!(invRoomCnt[i.room]>=2)).map(i=>`<div class="card"><b>${esc(i.from)}</b> seni <b>${esc(GN[i.game]||'')}</b> odasına çağırıyor (${esc(i.room)})<div class="row2" style="margin-top:8px"><button class="p" data-jn="${esc(i.room)}" data-iid="${esc(i.id)}">Katıl</button><button data-di="${esc(i.id)}">Reddet</button></div></div>`).join('');
 }
 async function joinRoom(c){
   try{
@@ -961,6 +1020,7 @@ async function profileScreen(){
       const og=o.g[r.game]=o.g[r.game]||{w:0,l:0,d:0};og[r.res]++;
     }
   });
+  realDb.doc('users/'+me.id).update({pub:{tot,by}}).catch(()=>{});
   const bar=g=>{const n=g.w+g.l+g.d;if(!n)return'<div class="bar"></div>';return`<div class="bar"><i style="width:${g.w/n*100}%;background:var(--ok)"></i><i style="width:${g.d/n*100}%;background:var(--mut)"></i><i style="width:${g.l/n*100}%;background:var(--bad)"></i></div>`};
   const row=k=>{const g=by[k]||{w:0,l:0,d:0};return`<div class="grow"><span class="gi">${GI[k]}</span><div class="gm"><div class="gn">${GN[k]}</div>${bar(g)}</div><span class="gc"><span class="w">${g.w}</span> / <span class="l">${g.l}</span> / <span class="d">${g.d}</span></span></div>`};
   const top=Object.values(opp).sort((a,b)=>b.n-a.n)[0];
@@ -969,21 +1029,13 @@ async function profileScreen(){
     <div style="margin-top:10px">${Object.keys(top.g).map(k=>{const g=top.g[k];return`<div class="grow"><span class="gi">${GI[k]}</span><div class="gm"><div class="gn">${GN[k]}</div>${bar(g)}</div><span class="gc"><span class="w">${g.w}</span> / <span class="l">${g.l}</span> / <span class="d">${g.d}</span></span></div>`}).join('')}</div></div>`
     :'<div class="card"><h2>En çok oynadığın rakip</h2><p class="mut" style="margin:0">Henüz bir arkadaşınla oyun oynamadın.</p></div>';
   $('#app').innerHTML=`<div class="appbar"><div class="brand">Profil</div><button class="sm" id="bk">← Geri</button></div>
-  <div class="card"><div class="hello" style="margin-bottom:0">${avatar(me.name,'lg')}<div><b style="font-size:18px">${esc(me.name)}</b><div class="mut" style="margin-top:4px">Arkadaş kodun <span class="code">${esc(profile.code)}</span> <button class="sm" id="pcp">Kopyala</button></div></div></div>
+  <div class="card"><div class="hello" style="margin-bottom:0">${avatar(me.name,'lg',profile.photo)}<div><b style="font-size:18px">${esc(me.name)}</b><div class="mut" style="margin-top:4px">Arkadaş kodun <span class="code">${esc(profile.code)}</span> <button class="sm" id="pcp">Kopyala</button></div><div style="margin-top:8px"><label class="btnlike">Fotoğraf yükle<input type="file" id="pfile" accept="image/*" hidden></label>${profile.photo?' <button class="sm" id="prm">Kaldır</button>':''}</div></div></div>
   <div class="st3"><div class="st g"><b>${tot.w}</b><span>Galibiyet</span></div><div class="st l"><b>${tot.l}</b><span>Mağlubiyet</span></div><div class="st d"><b>${tot.d}</b><span>Beraberlik</span></div></div></div>
   <div class="card"><h2>Oyunlara göre</h2><p class="mut" style="margin-top:-6px">Galibiyet / mağlubiyet / beraberlik · bota karşı oynananlar dahil</p>${Object.keys(GN).map(row).join('')}</div>${topHTML}`;
 }
 async function loadFriends(){
   try{friendsCache=(await realDb.collection(`users/${me.id}/friends`).get()).docs.map(d=>({id:d.id,...d.data()}))}catch(e){friendsCache=[]}
   return friendsCache;
-}
-async function friendsScreen(msg){
-  $('#app').innerHTML='<div class="spin"></div>';
-  const fl=await loadFriends();
-  $('#app').innerHTML=`<div class="appbar"><div class="brand">Arkadaşlar</div><button class="sm" id="bk">← Geri</button></div>
-  <div class="card"><h2>Arkadaş kodun</h2><span class="code">${esc(profile.code)}</span> <button class="sm" id="pcp">Kopyala</button><p class="mut" style="margin:8px 0 0">Bu kodu arkadaşına ver, o da seni ekleyebilsin.</p></div>
-  <div class="card"><h2>Arkadaş ekle</h2><div class="row2"><input id="fc" maxlength="6" placeholder="Arkadaşının kodu" autocomplete="off" style="text-transform:uppercase;margin-bottom:0"><button class="p" id="af" style="flex:0 0 auto">Ekle</button></div><div class="err" id="er">${esc(msg||'')}</div></div>
-  <div class="card"><h2>Arkadaş listesi (${fl.length})</h2>${fl.length?fl.map(f=>`<div class="frow">${avatar(f.name)}<span class="n">${esc(f.name)}</span><button class="sm" data-df="${esc(f.id)}">Çıkar</button></div>`).join(''):'<p class="mut" style="margin:0">Henüz arkadaşın yok.</p>'}</div>`;
 }
 async function addFriend(){
   const c=$('#fc').value.trim().toUpperCase();
@@ -1006,14 +1058,15 @@ async function removeFriend(fid){
   friendsScreen();
 }
 function invPanel(){
-  if(!invOpen)return'';
+  if(!invOpen||players.length>=2)return'';
   if(!friendsCache)return'<div class="card"><span class="mut">Arkadaşlar yükleniyor…</span></div>';
   if(!friendsCache.length)return'<div class="card"><span class="mut">Henüz arkadaşın yok. Lobideki Arkadaşlar bölümünden ekleyebilirsin.</span></div>';
-  return'<div class="card"><b>Arkadaşını davet et</b>'+friendsCache.map(f=>`<div class="row2" style="align-items:center;margin-top:6px"><span>${esc(f.name)}</span><button class="sm" data-iv="${esc(f.id)}" style="flex:0 0 auto" ${invOk(f.id)?'disabled':''}>${invOk(f.id)?'Davet gitti ✓':'Davet et'}</button></div>`).join('')+'</div>';
+  return'<div class="card"><b>Arkadaşını davet et</b>'+friendsCache.map(f=>`<div class="row2" style="align-items:center;margin-top:6px"><span>${esc(f.name)}</span><button class="sm" data-iv="${esc(f.id)}" style="flex:0 0 auto" ${friendBusy[f.id]||invOk(f.id)?'disabled':''}>${friendBusy[f.id]?'Oyunda':(invOk(f.id)?'Davet gitti ✓':'Davet et')}</button></div>`).join('')+'</div>';
 }
 const invOk=id=>invSent[id]&&Date.now()-invSent[id]<30000;
 async function sendInvite(fid){
   const path=`users/${fid}/invites/${code}_${me.id}`;
+  if(await checkBusy(fid)){friendBusy[fid]=true;render();return}
   try{
     await realDb.doc(path).set({from:me.name,fromId:me.id,room:code,game:room.game,t:Date.now()});
     invSent[fid]=Date.now();
@@ -1023,13 +1076,6 @@ async function sendInvite(fid){
     setTimeout(()=>{if(code)render()},30500);
   }catch(e){}
   render();
-}
-function endButtons(mine){
-  const games=Object.keys(GN).filter(k=>!bot||['bs','num','rps'].includes(k));
-  let h=mine&&mine.rm?'<p class="mut" style="text-align:center">Rövanş istendi, rakip bekleniyor…</p>':'';
-  h+=`<div class="row2" style="margin-top:12px">${mine&&mine.rm?'':'<button class="p" id="rm">Rövanş 🔁</button>'}<button id="sg">Oyun değiştir</button></div>`;
-  if(pickG)h+='<div class="card" style="margin-top:10px"><b>Yeni oyun seç (skor korunur)</b><div class="row2" style="flex-wrap:wrap;margin-top:6px">'+games.map(k=>`<button data-ng="${k}">${GI[k]} ${GN[k]}</button>`).join('')+'</div></div>';
-  return h;
 }
 async function changeGame(k){
   pickG=false;
@@ -1043,13 +1089,119 @@ async function recordResult(){
   if(recLocal[key])return;recLocal[key]=1;
   const o=players.find(p=>p.id!==me.id);
   try{await realDb.doc(`users/${me.id}/results/${key}`).set({game:room.game,opp:o?o.id:'',oppName:o?o.name:'',res:w==='draw'?'d':(w===me.id?'w':'l'),t:Date.now()})}
-  catch(e){recLocal[key]=0}
+  catch(e){recLocal[key]=0;return}
+  syncPub();
 }
 document.addEventListener('keydown',e=>{
   if(e.key!=='Enter')return;
   if(['ae','ap','an'].includes(e.target.id))doAuth();
   if(e.target.id==='fc')addFriend();
 });
+/* ---------- fotoğraf, arkadaş profili, sohbet, rövanş isteği ---------- */
+let chatUn=null,chatFid=null,unreadMap={},unreadUn=null;
+const pairId=a=>[me.id,a].sort().join('_');
+function chatClose(){if(chatUn){try{chatUn()}catch(e){}chatUn=null}chatFid=null}
+const fmtTime=t=>{if(!t)return'';const d=new Date(t),n=new Date(),hm=d.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});return d.toDateString()===n.toDateString()?hm:d.toLocaleDateString('tr-TR',{day:'numeric',month:'short'})+' '+hm};
+function subUnread(){
+  if(unreadUn)unreadUn();
+  unreadUn=realDb.collection(`users/${me.id}/unread`).onSnapshot(s=>{
+    unreadMap={};s.docs.forEach(d=>{unreadMap[d.id]=d.data()});
+    if(chatFid&&unreadMap[chatFid])realDb.doc(`users/${me.id}/unread/${chatFid}`).delete().catch(()=>{});
+    updBadges();
+  },()=>{});
+}
+function updBadges(){
+  const n=Object.keys(unreadMap).length,b=document.getElementById('fr');
+  if(b)b.innerHTML='Arkadaşlar'+(n?' <span class="dot"></span>':'');
+  document.querySelectorAll('[data-dotfor]').forEach(el=>{el.style.display=unreadMap[el.dataset.dotfor]?'inline-block':'none'});
+}
+async function photoFromFile(file){
+  const img=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=rej;i.src=u});
+  const S=128,c=document.createElement('canvas');c.width=S;c.height=S;
+  const m=Math.min(img.width,img.height),sx=(img.width-m)/2,sy=(img.height-m)/2;
+  c.getContext('2d').drawImage(img,sx,sy,m,m,0,0,S,S);
+  return c.toDataURL('image/jpeg',0.82);
+}
+async function syncPub(){
+  try{
+    const rs=(await realDb.collection(`users/${me.id}/results`).get()).docs.map(d=>d.data());
+    const pub={tot:{w:0,l:0,d:0},by:{}};
+    rs.forEach(r=>{pub.tot[r.res]++;const g=pub.by[r.game]=pub.by[r.game]||{w:0,l:0,d:0};g[r.res]++});
+    await realDb.doc('users/'+me.id).update({pub});
+  }catch(e){}
+}
+const sbar=g=>{const n=g.w+g.l+g.d;if(!n)return'<div class="bar"></div>';return`<div class="bar"><i style="width:${g.w/n*100}%;background:var(--ok)"></i><i style="width:${g.d/n*100}%;background:var(--mut)"></i><i style="width:${g.l/n*100}%;background:var(--bad)"></i></div>`};
+const srow=(k,g)=>`<div class="grow"><span class="gi">${GI[k]}</span><div class="gm"><div class="gn">${GN[k]}</div>${sbar(g)}</div><span class="gc"><span class="w">${g.w}</span> / <span class="l">${g.l}</span> / <span class="d">${g.d}</span></span></div>`;
+async function friendProfile(fid){
+  chatClose();
+  $('#app').innerHTML='<div class="spin"></div>';
+  let u={},rs=[];
+  try{u=(await realDb.doc('users/'+fid).get()).data()||{}}catch(e){}
+  try{rs=(await realDb.collection(`users/${me.id}/results`).get()).docs.map(d=>d.data()).filter(r=>r.opp===fid)}catch(e){}
+  const h={w:0,l:0,d:0},hg={};
+  rs.forEach(r=>{h[r.res]++;const g=hg[r.game]=hg[r.game]||{w:0,l:0,d:0};g[r.res]++});
+  const pub=u.pub||{tot:{w:0,l:0,d:0},by:{}};
+  const st3=t=>`<div class="st3"><div class="st g"><b>${t.w||0}</b><span>Galibiyet</span></div><div class="st l"><b>${t.l||0}</b><span>Mağlubiyet</span></div><div class="st d"><b>${t.d||0}</b><span>Beraberlik</span></div></div>`;
+  const rows=by=>Object.keys(GN).filter(k=>by[k]).map(k=>srow(k,by[k])).join('')||'<p class="mut" style="margin:8px 0 0">Henüz oyun yok.</p>';
+  $('#app').innerHTML=`<div class="appbar"><div class="brand">Profil</div><button class="sm" id="fbk">← Geri</button></div>
+  <div class="card"><div class="hello" style="margin-bottom:0">${avatar(u.name||'?','lg',u.photo)}<div><b style="font-size:18px">${esc(u.name||'Oyuncu')}</b><div style="margin-top:8px"><button class="sm p" data-ch="${esc(fid)}">💬 Mesaj gönder</button></div></div></div></div>
+  <div class="card"><h2>Seninle aralarında</h2><p class="mut" style="margin-top:-6px">Senin açından</p>${st3(h)}<div style="margin-top:10px">${rows(hg)}</div></div>
+  <div class="card"><h2>Genel istatistikleri</h2>${st3(pub.tot||{})}<div style="margin-top:10px">${rows(pub.by||{})}</div></div>`;
+}
+async function friendsScreen(msg){
+  chatClose();
+  $('#app').innerHTML='<div class="spin"></div>';
+  const fl=await loadFriends(),us={};
+  await Promise.all(fl.map(async f=>{try{us[f.id]=(await realDb.doc('users/'+f.id).get()).data()||{}}catch(e){us[f.id]={}}}));
+  $('#app').innerHTML=`<div class="appbar"><div class="brand">Arkadaşlar</div><button class="sm" id="bk">← Geri</button></div>
+  <div class="card"><h2>Arkadaş kodun</h2><span class="code">${esc(profile.code)}</span> <button class="sm" id="pcp">Kopyala</button><p class="mut" style="margin:8px 0 0">Bu kodu arkadaşına ver, o da seni ekleyebilsin.</p></div>
+  <div class="card"><h2>Arkadaş ekle</h2><div class="row2"><input id="fc" maxlength="6" placeholder="Arkadaşının kodu" autocomplete="off" style="text-transform:uppercase;margin-bottom:0"><button class="p" id="af" style="flex:0 0 auto">Ekle</button></div><div class="err" id="er">${esc(msg||'')}</div></div>
+  <div class="card"><h2>Arkadaş listesi (${fl.length})</h2>${fl.length?fl.map(f=>{const u=us[f.id]||{},nm=u.name||f.name;return`<div class="frow"><div class="fmain" data-fp="${esc(f.id)}">${avatar(nm,'',u.photo)}<span class="n">${esc(nm)}</span></div><button class="sm" data-ch="${esc(f.id)}" style="flex:0 0 auto">Sohbet<span class="dot" data-dotfor="${esc(f.id)}" style="display:${unreadMap[f.id]?'inline-block':'none'}"></span></button><button class="sm" data-df="${esc(f.id)}" style="flex:0 0 auto">Çıkar</button></div>`}).join(''):'<p class="mut" style="margin:0">Henüz arkadaşın yok.</p>'}</div>`;
+}
+async function chatScreen(fid){
+  chatClose();chatFid=fid;
+  let name='Arkadaş',photo='';
+  try{const u=(await realDb.doc('users/'+fid).get()).data()||{};name=u.name||name;photo=u.photo||''}catch(e){}
+  if(chatFid!==fid)return;
+  $('#app').innerHTML=`<div class="appbar"><div class="rt">${avatar(name,'',photo)}<b>${esc(name)}</b></div><button class="sm" id="cbk">← Geri</button></div>
+  <div class="card"><div class="msgs" id="msgs"><div class="spin"></div></div>
+  <div class="row2" style="margin-top:10px"><input id="ci" maxlength="300" placeholder="Mesaj yaz…" autocomplete="off" style="margin-bottom:0"><button class="p" id="csend" style="flex:0 0 auto">Gönder</button></div><div class="err" id="er"></div></div>`;
+  realDb.doc(`users/${me.id}/unread/${fid}`).delete().catch(()=>{});
+  chatUn=realDb.collection(`chats/${pairId(fid)}/messages`).lastN(60,s=>{
+    const ms=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.t||0)-(b.t||0));
+    const el=document.getElementById('msgs');if(!el)return;
+    el.innerHTML=ms.length?ms.map(m=>`<div class="msg ${m.from===me.id?'me':''}">${esc(m.text)}<small>${fmtTime(m.t)}</small></div>`).join(''):'<p class="mut" style="text-align:center;margin:20px 0">Henüz mesaj yok. İlk mesajı sen yaz 👋</p>';
+    el.scrollTop=el.scrollHeight;
+    realDb.doc(`users/${me.id}/unread/${fid}`).delete().catch(()=>{});
+  },()=>{setErr('Sohbet açılamadı. Firestore kurallarına sohbet kuralını eklediğinden emin ol.')});
+}
+async function sendChat(){
+  const el=document.getElementById('ci'),text=el?el.value.trim():'';
+  if(!text||!chatFid)return;
+  el.value='';
+  const fid=chatFid,t=Date.now();
+  try{
+    await realDb.doc(`chats/${pairId(fid)}/messages/${t}_${Math.random().toString(36).slice(2,8)}`).set({from:me.id,text,t});
+    await realDb.doc(`users/${fid}/unread/${me.id}`).set({from:me.name,fromId:me.id,text:text.slice(0,40),t});
+  }catch(e){setErr('Mesaj gönderilemedi ('+(e.code||e.message)+')')}
+}
+function endButtons(mine){
+  const o=players.find(p=>p.id!==me.id),games=Object.keys(GN).filter(k=>!bot||['bs','num','rps'].includes(k));
+  const wants=!!(o&&o.rm&&!(mine&&mine.rm));
+  let h='';
+  if(mine&&mine.rm)h+='<p class="mut" style="text-align:center;margin-top:12px">Rövanş istedin, rakibin cevabı bekleniyor…</p>';
+  if(wants)h+=`<div class="ban me" style="margin-top:12px;text-align:center">🔁 ${esc(o.name)} rövanş istiyor!</div>`;
+  h+=`<div class="row2" style="margin-top:12px">${mine&&mine.rm?'':`<button class="p" id="rm">${wants?'Rövanşı kabul et':'Rövanş 🔁'}</button>`}<button id="sg">Oyun değiştir</button></div>`;
+  if(pickG)h+='<div class="card" style="margin-top:10px"><b>Yeni oyun seç (skor korunur)</b><div class="row2" style="flex-wrap:wrap;margin-top:6px">'+games.map(k=>`<button data-ng="${k}">${GI[k]} ${GN[k]}</button>`).join('')+'</div></div>';
+  return h;
+}
+document.addEventListener('change',async e=>{
+  if(e.target.id==='pfile'&&e.target.files&&e.target.files[0]){
+    try{const url=await photoFromFile(e.target.files[0]);profile.photo=url;await realDb.doc('users/'+me.id).update({photo:url})}catch(x){}
+    profileScreen();
+  }
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ci')sendChat()});
 document.addEventListener('change',e=>{if(e.target.id==='game'){const b=$('#bt');if(b)b.style.display=['chess','mem','who'].includes(e.target.value)?'none':''}});
 /* ---------- Taş Kağıt Makas / Eşleştirme / Ben Kimim ---------- */
 const EMO=['🍎','🍌','🍇','🍉','🍓','🍒','🍑','🍍','🥝','🍋','🥥','🥑','🍔','🍕','🌭','🍟','🍩','🍪','🎂','🍫','🚗','🚀','🚲','⚽','🏀','🎸','🎲','🎯','🐶','🐱','🐼','🦊'];

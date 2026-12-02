@@ -192,7 +192,7 @@ button.bc{min-width:42px;height:60px;border-radius:8px;background:#fff;color:#11
 <main><div id="app"><div class="spin"></div></div></main>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signInWithRedirect, sendEmailVerification, updateProfile, setPersistence, browserLocalPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc as fsDoc, collection as fsCol, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, limit, onSnapshot as fsOnSnap } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -239,20 +239,9 @@ async function init(){
       me={id:null,name:''};profile=null;code=null;room=null;
       authScreen();return;
     }
-    me.id=safe(u.uid);
-    try{
-      const d=await realDb.doc('users/'+me.id).get();
-      if(d.exists)profile=d.data();
-      else{
-        profile={name:(pendingName||(u.email||'Oyuncu').split('@')[0]).slice(0,16),code:genFriendCode()};
-        await realDb.doc('users/'+me.id).set(profile);
-      }
-    }catch(e){authScreen('Profil yüklenemedi ('+(e.code||e.message)+'). Firestore kurallarını kontrol et.');return}
-    me.name=profile.name;
-    subInvites();
-    subUnread();
-    subRequests();
-    lobby();
+    const viaPw=u.providerData.some(p=>p.providerId==='password'),viaG=u.providerData.some(p=>p.providerId==='google.com');
+    if(viaPw&&!viaG&&!u.emailVerified){verifyScreen(u);return}
+    await enterApp(u);
   });
 }
 function lobby(err){
@@ -670,6 +659,15 @@ document.addEventListener('click',async e=>{
   if(id==='rcbtn')return toggleRC();
   if(id==='rcx')return toggleRC(false);
   if(id==='rcs')return sendRC();
+  if(id==='gg')return googleSignIn();
+  if(id==='vchk'){
+    const cu=auth.currentUser;if(!cu)return;
+    try{await cu.reload()}catch(x){}
+    if(auth.currentUser.emailVerified){try{await auth.currentUser.getIdToken(true)}catch(x){}return enterApp(auth.currentUser)}
+    setErr('Henüz onaylanmamış görünüyor. Maildeki bağlantıya tıkladığından emin ol.');return;
+  }
+  if(id==='vres'){try{await sendEmailVerification(auth.currentUser);setErr('Doğrulama maili tekrar gönderildi.')}catch(x){setErr(AERR[x.code]||('Gönderilemedi ('+(x.code||x.message)+')'))}return}
+  if(id==='vout'){try{await signOut(auth)}catch(x){}return}
   if(id==='bp')return sendMove({k:'p'});
   if(id==='kd')return sendMove({k:'d'});
   if(id==='kt')return sendMove({k:'t'});
@@ -950,7 +948,7 @@ function numOverP(mv,first){
 /* ---------- arayüz yardımcıları, oda sıfırlama ---------- */
 const GI={bs:'🚢',num:'🔢',chess:'♞',rps:'✌️',mem:'🧩',who:'🕵️'};
 const GD={bs:'Rakibin gemilerini batır',num:'4 haneli sayıyı bul',chess:'Tam, eksik taşla ya da körlemesine',rps:'İlk 3 puanı alan kazanır',mem:'Emoji çiftlerini eşleştir',who:'Evet/hayır sorularıyla tahmin et'};
-const avatar=(n,c='',photo='')=>{n=String(n||'?').trim();if(photo&&String(photo).startsWith('data:image/'))return`<span class="av ${c}"><img src="${esc(photo)}" alt=""></span>`;let h=0;for(const ch of n)h=(h*31+ch.charCodeAt(0))%360;const f=(Array.from(n)[0]||'?').toUpperCase();return`<span class="av ${c}" style="background:hsl(${h} 55% 42%)">${esc(f)}</span>`};
+const avatar=(n,c='',photo='')=>{n=String(n||'?').trim();if(photo&&/^(data:image\/|https:\/\/)/.test(String(photo)))return`<span class="av ${c}"><img src="${esc(photo)}" alt="" referrerpolicy="no-referrer"></span>`;let h=0;for(const ch of n)h=(h*31+ch.charCodeAt(0))%360;const f=(Array.from(n)[0]||'?').toUpperCase();return`<span class="av ${c}" style="background:hsl(${h} 55% 42%)">${esc(f)}</span>`};
 let invWatch=[],hadMine=false,hadOpp=false,notice='',oppKey='',oppAt=0,lastStale=false;
 const oppSeen={};
 function oppIdle(o){
@@ -1057,6 +1055,8 @@ function authScreen(err){
   <label class="fl">Şifre<input id="ap" type="password" placeholder="En az 6 karakter" autocomplete="${su?'new-password':'current-password'}"></label>
   <label class="chk"><input type="checkbox" id="rem" ${ls.get('remember')!=='0'?'checked':''}> Beni hatırla</label>
   <button class="p" id="ago" style="width:100%;margin-top:4px">${su?'Üye ol':'Giriş yap'}</button>
+  <div class="mut" style="text-align:center;margin:10px 0 6px">veya</div>
+  <button id="gg" style="width:100%">🔵 Google ile devam et</button>
   <div class="err" id="er">${esc(err||'')}</div></div>`;
 }
 async function doAuth(){
@@ -1067,7 +1067,7 @@ async function doAuth(){
     const rem=$('#rem')?$('#rem').checked:true;
     ls.set('remember',rem?'1':'0');ls.set('remail',rem?e:'');
     await setPersistence(auth,rem?browserLocalPersistence:browserSessionPersistence);
-    if(su){const n=$('#an').value.trim();if(!n){setErr('Bir takma ad yaz.');return}pendingName=n;await createUserWithEmailAndPassword(auth,e,p)}
+    if(su){const n=$('#an').value.trim();if(!n){setErr('Bir takma ad yaz.');return}pendingName=n;const cr=await createUserWithEmailAndPassword(auth,e,p);try{await updateProfile(cr.user,{displayName:n})}catch(x){}try{await sendEmailVerification(cr.user)}catch(x){}}
     else await signInWithEmailAndPassword(auth,e,p);
   }catch(x){setErr(AERR[x.code]||('Hata: '+(x.code||x.message)))}
 }
@@ -2191,6 +2191,60 @@ function batakClick(c){
   const hand=S.hands[S.ids[S.cur]];
   if(!hand.includes(c)||!batakLegal(hand,S.trick,S.trump,c))return;
   sendMove({k:'c',c});
+}
+/* ---------- e-posta onayı, Google girişi, Google profil fotoğrafı ---------- */
+Object.assign(AERR,{'auth/unauthorized-domain':'Bu site adresi Firebase\'te yetkili değil. Firebase > Authentication > Settings > Authorized domains listesine ekle.','auth/account-exists-with-different-credential':'Bu e-postayla başka bir giriş yöntemiyle kayıt var.','auth/popup-blocked':'Açılır pencere engellendi. İzin verip tekrar dene.','auth/network-request-failed':'İnternet bağlantısı yok.'});
+function verifyScreen(u,msg){
+  $('#app').innerHTML=`<div class="card auth"><div class="hero"><div class="big-emoji">📧</div><h1>E-postanı onayla</h1><p class="mut"><b>${esc(u.email||'')}</b> adresine bir doğrulama maili gönderdik. Maildeki bağlantıya tıkla, sonra aşağıdaki butona bas. Mail gelmediyse spam klasörüne de bak.</p></div>
+  <button class="p" id="vchk" style="width:100%">Onayladım, devam et</button>
+  <button id="vres" style="width:100%;margin-top:8px">Maili tekrar gönder</button>
+  <button class="sm" id="vout" style="margin-top:12px">Farklı hesapla giriş yap</button>
+  <div class="err" id="er">${esc(msg||'')}</div></div>`;
+}
+async function photoFromUrl(url){
+  try{
+    const img=await new Promise((res,rej)=>{const i=new Image();i.crossOrigin='anonymous';i.referrerPolicy='no-referrer';i.onload=()=>res(i);i.onerror=rej;i.src=url});
+    const S=128,c=document.createElement('canvas');c.width=S;c.height=S;
+    const m=Math.min(img.width,img.height);
+    c.getContext('2d').drawImage(img,(img.width-m)/2,(img.height-m)/2,m,m,0,0,S,S);
+    return c.toDataURL('image/jpeg',0.82);
+  }catch(e){return /^https:\/\//.test(url)?url:''}
+}
+async function enterApp(u){
+  me.id=safe(u.uid);
+  const isG=u.providerData.some(p=>p.providerId==='google.com');
+  try{
+    const ref=realDb.doc('users/'+me.id),d=await ref.get();
+    if(d.exists)profile=d.data();
+    else{
+      const base=isG&&u.displayName?u.displayName.split(' ')[0]:(u.displayName||pendingName||(u.email||'Oyuncu').split('@')[0]);
+      profile={name:base.slice(0,16),code:genFriendCode()};
+      await ref.set(profile);
+    }
+    if(isG&&u.photoURL&&!profile.photo&&!profile.gp){
+      const ph=await photoFromUrl(u.photoURL);
+      profile.gp=true;
+      if(ph)profile.photo=ph;
+      await ref.update(ph?{photo:ph,gp:true}:{gp:true});
+    }
+  }catch(e){authScreen('Profil yüklenemedi ('+(e.code||e.message)+'). Firestore kurallarını kontrol et.');return}
+  me.name=profile.name;
+  subInvites();
+  subUnread();
+  subRequests();
+  lobby();
+}
+async function googleSignIn(){
+  try{
+    await setPersistence(auth,ls.get('remember')!=='0'?browserLocalPersistence:browserSessionPersistence);
+    await signInWithPopup(auth,new GoogleAuthProvider());
+  }catch(x){
+    if(x.code==='auth/popup-blocked'||x.code==='auth/operation-not-supported-in-this-environment'){
+      try{await signInWithRedirect(auth,new GoogleAuthProvider());return}catch(y){x=y}
+    }
+    if(x.code==='auth/popup-closed-by-user'||x.code==='auth/cancelled-popup-request')return;
+    setErr(AERR[x.code]||('Google girişi başarısız ('+(x.code||x.message)+')'));
+  }
 }
 document.addEventListener('change',e=>{if(e.target.id==='game'){const b=$('#bt');if(b)b.style.display=NOBOT.includes(e.target.value)?'none':''}});
 /* ---------- Taş Kağıt Makas / Eşleştirme / Ben Kimim ---------- */
